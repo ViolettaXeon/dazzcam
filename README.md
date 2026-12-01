@@ -2,7 +2,7 @@
 
 Cámara Android con controles translúcidos, filtros de foto y una biblioteca privada. La app abre directamente en el visor en vertical u horizontal.
 
-- **Foto.** Elige Original, 16 mm, Blanco y negro o Luz fría desde **Filtros**. El filtro se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
+- **Foto.** Elige Original, 16 mm, Blanco y negro, Luz fría o Baja exposición desde **Filtros**. El filtro se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
 - **Video.** Cambia a Video y pulsa el disparador para empezar o detener la grabación. La app graba con audio si le concedes acceso al micrófono. Si lo deniegas, guarda video silencioso.
 - **Biblioteca.** Abre una foto o un video para verlo. Pulsa **Exportar a la galería** para guardar una copia en `Pictures/Fotograma` o `Movies/Fotograma`. Las capturas privadas se eliminan al desinstalar la app o borrar sus datos.
 

@@ -35,6 +35,7 @@ final class FilterCameraArt extends View {
             case FILM -> drawFilmCamera(canvas);
             case MONO -> drawCompact(canvas, false);
             case COOL -> drawCompact(canvas, true);
+            case LOW_EXPOSURE -> drawLowExposureCamera(canvas);
         }
         canvas.restoreToCount(saved);
     }
@@ -61,6 +62,15 @@ final class FilterCameraArt extends View {
         rounded(canvas, 60, 66, 79, 78, 5, 0xff615344);
         rounded(canvas, 46, 44, 71, 50, 2, 0xffd5ad73);
         circle(canvas, 83, 48, 3.5f, 0xffec9469);
+    }
+
+    private void drawLowExposureCamera(Canvas canvas) {
+        gradient(canvas, 21, 23, 123, 73, 10, 0xff736153, 0xff252024);
+        rounded(canvas, 26, 36, 118, 68, 6, 0xff30292a);
+        rounded(canvas, 37, 19, 54, 25, 3, 0xffab8e76);
+        rounded(canvas, 92, 28, 110, 35, 2, 0xffb58d63);
+        lens(canvas, 69, 52, 21, 0xffc59a64);
+        circle(canvas, 105, 46, 2.5f, 0xffe6ac73);
     }
 
     private void drawCompact(Canvas canvas, boolean cool) {

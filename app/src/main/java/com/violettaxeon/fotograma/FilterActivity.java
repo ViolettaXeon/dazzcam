@@ -63,7 +63,7 @@ public final class FilterActivity extends ComponentActivity {
         sectionLayout.bottomMargin = dp(GAP);
         content.addView(section, sectionLayout);
 
-        int columns = getResources().getConfiguration().screenWidthDp >= 710 ? 4 : 2;
+        int columns = getResources().getConfiguration().screenWidthDp >= 580 ? 3 : 2;
         FilmPhoto.Filter current = readFilter(getIntent());
         FilmPhoto.Filter[] filters = FilmPhoto.Filter.values();
         for (int start = 0; start < filters.length; start += columns) {
@@ -72,13 +72,17 @@ public final class FilterActivity extends ComponentActivity {
             LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
             rowLayout.bottomMargin = dp(GAP);
             content.addView(row, rowLayout);
-            for (int index = start; index < Math.min(start + columns, filters.length); index++) {
-                FilmPhoto.Filter filter = filters[index];
+            for (int index = start; index < start + columns; index++) {
                 LinearLayout.LayoutParams tileLayout = new LinearLayout.LayoutParams(0, -1, 1);
                 if (index > start) {
                     tileLayout.setMarginStart(dp(GAP));
                 }
-                row.addView(createTile(filter, filter == current), tileLayout);
+                if (index < filters.length) {
+                    FilmPhoto.Filter filter = filters[index];
+                    row.addView(createTile(filter, filter == current), tileLayout);
+                } else {
+                    row.addView(new View(this), tileLayout);
+                }
             }
         }
         setContentView(screen);

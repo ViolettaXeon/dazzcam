@@ -18,7 +18,8 @@ final class FilmPhoto {
     private FilmPhoto() {}
 
     enum Filter {
-        ORIGINAL("Original"), FILM("16 mm"), MONO("Blanco y negro"), COOL("Luz fría");
+        ORIGINAL("Original"), FILM("16 mm"), MONO("Blanco y negro"), COOL("Luz fría"),
+        LOW_EXPOSURE("Baja exposición");
 
         final String label;
 
@@ -30,7 +31,9 @@ final class FilmPhoto {
     static void develop(File source, File destination, Filter filter) throws IOException {
         Bitmap photo = readUpright(source);
         try {
-            if (filter != Filter.ORIGINAL) {
+            if (filter == Filter.LOW_EXPOSURE) {
+                applyLowExposure(photo);
+            } else if (filter != Filter.ORIGINAL) {
                 applyEffect(photo, filter, new Random());
             }
             try (OutputStream output = new FileOutputStream(destination)) {
@@ -131,6 +134,49 @@ final class FilmPhoto {
             }
             image.setPixels(row, 0, width, 0, y, width, 1);
         }
+    }
+
+    private static void applyLowExposure(Bitmap image) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        int[] previous = new int[width];
+        int[] current = new int[width];
+        int[] next = new int[width];
+        int[] output = new int[width];
+        image.getPixels(current, 0, width, 0, 0, width, 1);
+        System.arraycopy(current, 0, previous, 0, width);
+        for (int y = 0; y < height; y++) {
+            if (y + 1 < height) {
+                image.getPixels(next, 0, width, 0, y + 1, width, 1);
+            } else {
+                System.arraycopy(current, 0, next, 0, width);
+            }
+            for (int x = 0; x < width; x++) {
+                int pixel = current[x];
+                float luma = luminance(pixel);
+                float surrounding = 0.25f * (luminance(previous[x]) + luminance(next[x])
+                        + luminance(current[Math.max(0, x - 1)])
+                        + luminance(current[Math.min(width - 1, x + 1)]));
+                float detail = Math.max(-0.035f, Math.min(0.035f, (luma - surrounding) * 0.24f));
+                // Deepen midtones while bringing bright areas back toward white.
+                float gain = 0.54f + luma * (0.18f + 0.22f * luma);
+                float warmth = 0.025f * luma * (1f - luma);
+                int r = channel((pixel >>> 16 & 255) / 255f * gain + detail + warmth);
+                int g = channel((pixel >>> 8 & 255) / 255f * gain + detail);
+                int b = channel((pixel & 255) / 255f * gain + detail - warmth);
+                output[x] = 0xff000000 | (r << 16) | (g << 8) | b;
+            }
+            image.setPixels(output, 0, width, 0, y, width, 1);
+            int[] recycled = previous;
+            previous = current;
+            current = next;
+            next = recycled;
+        }
+    }
+
+    private static float luminance(int pixel) {
+        return ((pixel >>> 16 & 255) * 0.2126f + (pixel >>> 8 & 255) * 0.7152f
+                + (pixel & 255) * 0.0722f) / 255f;
     }
 
     private static float tone(float value) {
