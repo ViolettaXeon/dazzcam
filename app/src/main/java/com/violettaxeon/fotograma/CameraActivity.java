@@ -3,17 +3,20 @@ package com.violettaxeon.fotograma;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
-import android.view.Surface;
-import android.widget.Button;
+import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
@@ -24,12 +27,15 @@ import androidx.camera.core.ImageCapture;
 import androidx.camera.core.ImageCaptureException;
 import androidx.camera.core.Preview;
 import androidx.camera.core.UseCaseGroup;
-import androidx.camera.core.ViewPort;
 import androidx.camera.lifecycle.ProcessCameraProvider;
+import androidx.camera.video.FileOutputOptions;
+import androidx.camera.video.Recorder;
+import androidx.camera.video.Recording;
+import androidx.camera.video.VideoCapture;
+import androidx.camera.video.VideoRecordEvent;
 import androidx.camera.view.PreviewView;
 import androidx.core.content.ContextCompat;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowCompat;
 
 import java.io.File;
 import java.io.IOException;
@@ -38,8 +44,8 @@ import java.util.concurrent.Executors;
 
 public final class CameraActivity extends ComponentActivity {
     private static final String TAG = "Fotograma";
-    private final ExecutorService photoWorker = Executors.newSingleThreadExecutor();
-    private final ActivityResultLauncher<String> permission = registerForActivityResult(
+    private static final ExecutorService PHOTO_WORKER = Executors.newSingleThreadExecutor();
+    private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
                 if (granted) {
                     openCamera();
@@ -47,161 +53,320 @@ public final class CameraActivity extends ComponentActivity {
                     showPermissionAction();
                 }
             });
+    private PrivateLibrary library;
     private PreviewView viewfinder;
-    private Button shutter;
+    private TextView shutter;
     private TextView status;
+    private TextView mode;
+    private TextView filterButton;
+    private TextView gallery;
+    private TextView switchLens;
+    private TextView permissionButton;
+    private View grid;
+    private ProcessCameraProvider provider;
     private ImageCapture imageCapture;
-    private boolean openingCamera;
+    private VideoCapture<Recorder> videoCapture;
+    private Recording recording;
+    private FilmPhoto.Filter filter = FilmPhoto.Filter.FILM;
+    private boolean opening;
+    private boolean videoMode;
+    private boolean front;
+    private boolean busy;
+
+    private final ActivityResultLauncher<String> microphonePermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> {
+                if (videoMode && videoCapture != null && !isFinishing()) {
+                    recordVideo(granted);
+                }
+            });
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        buildScreen();
-        if (hasCameraPermission()) {
-            openCamera();
-        } else {
-            showPermissionAction();
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        library = new PrivateLibrary(this);
+        if (state != null) {
+            videoMode = state.getBoolean("video");
+            front = state.getBoolean("front");
         }
+        String selected = getPreferences(MODE_PRIVATE).getString("filter", FilmPhoto.Filter.FILM.name());
+        filter = FilmPhoto.Filter.valueOf(selected);
+        buildScreen();
+        viewfinder.post(() -> {
+            if (hasPermission(Manifest.permission.CAMERA)) {
+                openCamera();
+            } else if (!getPreferences(MODE_PRIVATE).getBoolean("camera_requested", false)) {
+                requestCamera();
+            } else {
+                showPermissionAction();
+            }
+        });
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (hasCameraPermission() && imageCapture == null && !openingCamera) {
+        if (viewfinder.isLaidOut() && hasPermission(Manifest.permission.CAMERA)
+                && !opening && provider == null) {
             openCamera();
         }
     }
 
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("video", videoMode);
+        state.putBoolean("front", front);
+    }
+
     private void buildScreen() {
+        boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout screen = new LinearLayout(this);
-        screen.setOrientation(LinearLayout.VERTICAL);
-        screen.setGravity(Gravity.CENTER_HORIZONTAL);
-        screen.setBackgroundColor(Color.rgb(24, 22, 18));
-        ViewCompat.setOnApplyWindowInsetsListener(screen, (view, windowInsets) -> {
-            var bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
-                    | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(bars.left + dp(20), bars.top + dp(14),
-                    bars.right + dp(20), bars.bottom + dp(16));
-            return windowInsets;
-        });
+        screen.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        screen.setBackgroundColor(CaptureUi.BASE);
+        CaptureUi.fitSystemBars(screen, 10);
 
-        TextView title = new TextView(this);
-        title.setText(R.string.app_name);
-        title.setTextColor(Color.rgb(255, 235, 211));
-        title.setTextSize(32);
-        title.setTypeface(Typeface.create("serif", Typeface.BOLD));
-        screen.addView(title);
-
-        TextView mode = new TextView(this);
-        mode.setText(R.string.mode);
-        mode.setTextColor(Color.rgb(255, 173, 112));
-        mode.setTextSize(14);
-        LinearLayout.LayoutParams modeLayout = new LinearLayout.LayoutParams(-2, -2);
-        modeLayout.bottomMargin = dp(16);
-        screen.addView(mode, modeLayout);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackground(CaptureUi.rounded(this, 0xff192525, Color.TRANSPARENT, 26));
+        frame.setClipToOutline(true);
+        screen.addView(frame, new LinearLayout.LayoutParams(landscape ? 0 : -1, landscape ? -1 : 0, 1));
 
         viewfinder = new PreviewView(this);
         viewfinder.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         viewfinder.setScaleType(PreviewView.ScaleType.FILL_CENTER);
-        viewfinder.setBackgroundColor(Color.BLACK);
-        screen.addView(viewfinder, new LinearLayout.LayoutParams(-1, 0, 1));
+        frame.addView(viewfinder, new FrameLayout.LayoutParams(-1, -1));
 
-        status = new TextView(this);
-        status.setTextColor(Color.rgb(223, 204, 184));
-        status.setGravity(Gravity.CENTER);
-        status.setMinHeight(dp(48));
-        status.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
-        screen.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        grid = new View(this) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                paint.setColor(0x55e9fff5);
+                paint.setStrokeWidth(dp(1));
+                for (int i = 1; i <= 2; i++) {
+                    float x = getWidth() * i / 3f;
+                    float y = getHeight() * i / 3f;
+                    canvas.drawLine(x, 0, x, getHeight(), paint);
+                    canvas.drawLine(0, y, getWidth(), y, paint);
+                }
+            }
+        };
+        frame.addView(grid, new FrameLayout.LayoutParams(-1, -1));
 
-        shutter = new Button(this);
-        shutter.setAllCaps(false);
-        shutter.setTextColor(Color.rgb(31, 21, 15));
-        shutter.setMinHeight(dp(52));
-        shutter.setPadding(dp(24), dp(10), dp(24), dp(10));
-        GradientDrawable button = new GradientDrawable();
-        button.setColor(Color.rgb(255, 173, 112));
-        button.setCornerRadius(dp(26));
-        shutter.setBackground(button);
-        screen.addView(shutter);
+        TextView gridButton = CaptureUi.control(this, "Cuadrícula", view -> {
+            boolean visible = grid.getVisibility() == View.VISIBLE;
+            grid.setVisibility(visible ? View.GONE : View.VISIBLE);
+            view.setSelected(!visible);
+        });
+        gridButton.setSelected(true);
+        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        top.setMargins(dp(12), dp(12), dp(12), 0);
+        frame.addView(gridButton, top);
+
+        filterButton = CaptureUi.control(this, "", this::showFilters);
+        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+        bottom.setMargins(dp(12), 0, dp(12), dp(12));
+        frame.addView(filterButton, bottom);
+
+        permissionButton = CaptureUi.control(this, "Permitir cámara", view -> requestCamera());
+        permissionButton.setVisibility(View.GONE);
+        frame.addView(permissionButton, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        LinearLayout dock = new LinearLayout(this);
+        dock.setGravity(Gravity.CENTER);
+        dock.setOrientation(LinearLayout.VERTICAL);
+        dock.setPadding(dp(8), dp(8), dp(8), 0);
+        screen.addView(dock, new LinearLayout.LayoutParams(landscape ? dp(196) : -1, landscape ? -1 : -2));
+
+        mode = CaptureUi.control(this, "", view -> {
+            videoMode = !videoMode;
+            openCamera();
+        });
+        dock.addView(mode);
+
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER);
+        dock.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        gallery = CaptureUi.control(this, "Biblioteca", view ->
+                startActivity(new Intent(this, LibraryActivity.class)));
+        switchLens = CaptureUi.control(this, "Girar", view -> {
+            front = !front;
+            openCamera();
+        });
+        switchLens.setContentDescription("Cambiar cámara");
+        shutter = CaptureUi.control(this, "", view -> capture());
+        shutter.setPadding(0, 0, 0, 0);
+        int shutterSize = dp(landscape ? 60 : 72);
+        LinearLayout.LayoutParams shutterLayout = new LinearLayout.LayoutParams(shutterSize, shutterSize);
+        shutterLayout.setMargins(dp(8), dp(4), dp(8), dp(4));
+        if (landscape) {
+            dock.addView(shutter, shutterLayout);
+            controls.addView(gallery);
+            controls.addView(switchLens);
+        } else {
+            controls.addView(gallery);
+            controls.addView(shutter, shutterLayout);
+            controls.addView(switchLens);
+        }
+
+        status = CaptureUi.label(this, getString(R.string.camera_loading), 13, CaptureUi.MUTED);
+        status.setMinHeight(dp(38));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        dock.addView(status, new LinearLayout.LayoutParams(-1, -2));
         setContentView(screen);
+        updateControls();
     }
 
-    private boolean hasCameraPermission() {
-        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    private void updateControls() {
+        boolean ready = !opening && (videoMode ? videoCapture != null : imageCapture != null);
+        boolean canChange = !busy && recording == null && !opening;
+        mode.setText(videoMode ? "Video  ·  Cambiar a foto" : "Foto  ·  Cambiar a video");
+        mode.setEnabled(canChange && hasPermission(Manifest.permission.CAMERA));
+        mode.setAlpha(mode.isEnabled() ? 1f : 0.6f);
+        switchLens.setEnabled(canChange && (imageCapture != null || videoCapture != null));
+        switchLens.setAlpha(switchLens.isEnabled() ? 1f : 0.6f);
+        gallery.setEnabled(!busy && recording == null);
+        gallery.setAlpha(gallery.isEnabled() ? 1f : 0.6f);
+        filterButton.setVisibility(videoMode ? View.GONE : View.VISIBLE);
+        filterButton.setText("Filtros  ·  " + filter.label);
+        filterButton.setEnabled(!busy);
+        shutter.setEnabled(ready && !busy);
+        shutter.setText(recording != null ? "■" : videoMode ? "●" : "");
+        shutter.setTextSize(25);
+        shutter.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        shutter.setTextColor(0xff74232d);
+        shutter.setContentDescription(recording != null ? "Detener grabación"
+                : videoMode ? "Grabar video" : getString(R.string.capture));
+        int fill = recording != null ? 0xffffa8ae : videoMode ? 0xffffd2d4 : CaptureUi.MINT;
+        shutter.setBackground(CaptureUi.rounded(this, fill, 0xfff1fffa, 64));
+        shutter.setAlpha(shutter.isEnabled() ? 1f : 0.43f);
+    }
+
+    private void showFilters(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        FilmPhoto.Filter[] filters = FilmPhoto.Filter.values();
+        for (int i = 0; i < filters.length; i++) {
+            menu.getMenu().add(0, i, i, filters[i].label).setChecked(filters[i] == filter);
+        }
+        menu.getMenu().setGroupCheckable(0, true, true);
+        menu.setOnMenuItemClickListener(item -> {
+            filter = filters[item.getItemId()];
+            getPreferences(MODE_PRIVATE).edit().putString("filter", filter.name()).apply();
+            status.setText(filter == FilmPhoto.Filter.ORIGINAL
+                    ? "Foto con color original" : "El filtro se aplica al disparar");
+            updateControls();
+            return true;
+        });
+        menu.show();
+    }
+
+    private boolean hasPermission(String name) {
+        return checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestCamera() {
+        getPreferences(MODE_PRIVATE).edit().putBoolean("camera_requested", true).apply();
+        cameraPermission.launch(Manifest.permission.CAMERA);
     }
 
     private void showPermissionAction() {
         status.setText(R.string.camera_permission);
-        boolean requested = getPreferences(MODE_PRIVATE).getBoolean("camera_requested", false);
-        if (requested && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
-            setAction(R.string.camera_settings, () -> startActivity(new Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
-        } else {
-            setAction(R.string.allow_camera, () -> {
-                getPreferences(MODE_PRIVATE).edit().putBoolean("camera_requested", true).apply();
-                permission.launch(Manifest.permission.CAMERA);
-            });
-        }
+        permissionButton.setVisibility(View.VISIBLE);
+        boolean rationale = shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
+        permissionButton.setText(rationale ? R.string.allow_camera : R.string.camera_settings);
+        permissionButton.setOnClickListener(view -> {
+            if (rationale) {
+                requestCamera();
+            } else {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            }
+        });
+        updateControls();
     }
 
     private void openCamera() {
-        openingCamera = true;
-        shutter.setText(R.string.capture);
-        shutter.setEnabled(false);
-        status.setText(R.string.camera_loading);
-        if (viewfinder.isLaidOut()) {
-            bindCamera();
-        } else {
-            viewfinder.addOnLayoutChangeListener(new android.view.View.OnLayoutChangeListener() {
-                @Override
-                public void onLayoutChange(android.view.View view, int left, int top, int right,
-                                           int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom) {
-                    if (right > left && bottom > top) {
-                        view.removeOnLayoutChangeListener(this);
-                        bindCamera();
-                    }
-                }
-            });
+        if (opening || isDestroyed() || isFinishing()) {
+            return;
         }
-    }
+        opening = true;
+        imageCapture = null;
+        videoCapture = null;
+        permissionButton.setVisibility(View.GONE);
+        status.setText(R.string.camera_loading);
+        updateControls();
 
-    private void bindCamera() {
         var future = ProcessCameraProvider.getInstance(this);
         future.addListener(() -> {
-            openingCamera = false;
+            opening = false;
             if (isDestroyed() || isFinishing()) {
                 return;
             }
             try {
-                ProcessCameraProvider provider = future.get();
-                CameraSelector lens = provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
-                        ? CameraSelector.DEFAULT_BACK_CAMERA : CameraSelector.DEFAULT_FRONT_CAMERA;
-                ViewPort viewport = viewfinder.getViewPort();
-                if (viewport == null) {
-                    throw new IllegalStateException("Viewfinder has no viewport");
-                }
-                int rotation = viewfinder.getDisplay() == null
-                        ? Surface.ROTATION_0 : viewfinder.getDisplay().getRotation();
-                Preview preview = new Preview.Builder().setTargetRotation(rotation).build();
-                preview.setSurfaceProvider(viewfinder.getSurfaceProvider());
-                ImageCapture capture = new ImageCapture.Builder()
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                        .setTargetRotation(rotation)
-                        .build();
-                provider.bindToLifecycle(this, lens, new UseCaseGroup.Builder()
-                        .setViewPort(viewport)
-                        .addUseCase(preview)
-                        .addUseCase(capture)
-                        .build());
-                imageCapture = capture;
-                status.setText(R.string.ready);
-                setAction(R.string.capture, this::takePhoto);
+                provider = future.get();
+                bindCamera();
+                status.setText(videoMode ? "Listo para grabar" : "Listo para disparar");
             } catch (Exception error) {
                 Log.w(TAG, "Camera binding failed", error);
                 status.setText(R.string.camera_error);
-                setAction(R.string.camera_retry, this::openCamera);
+                permissionButton.setText(R.string.camera_retry);
+                permissionButton.setOnClickListener(view -> openCamera());
+                permissionButton.setVisibility(View.VISIBLE);
             }
+            updateControls();
         }, ContextCompat.getMainExecutor(this));
+    }
+
+    private void bindCamera() throws Exception {
+        CameraSelector preferred = front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA;
+        CameraSelector alternate = front ? CameraSelector.DEFAULT_BACK_CAMERA : CameraSelector.DEFAULT_FRONT_CAMERA;
+        CameraSelector lens = preferred;
+        if (!provider.hasCamera(preferred)) {
+            lens = alternate;
+            front = !front;
+        }
+        int rotation = viewfinder.getDisplay().getRotation();
+        Preview preview = new Preview.Builder().setTargetRotation(rotation).build();
+        preview.setSurfaceProvider(viewfinder.getSurfaceProvider());
+        UseCaseGroup.Builder cases = new UseCaseGroup.Builder().addUseCase(preview);
+        var viewport = viewfinder.getViewPort();
+        if (viewport != null) {
+            cases.setViewPort(viewport);
+        }
+
+        provider.unbindAll();
+        if (videoMode) {
+            VideoCapture<Recorder> capture = VideoCapture.withOutput(new Recorder.Builder().build());
+            capture.setTargetRotation(rotation);
+            provider.bindToLifecycle(this, lens, cases.addUseCase(capture).build());
+            videoCapture = capture;
+        } else {
+            ImageCapture capture = new ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setTargetRotation(rotation).build();
+            provider.bindToLifecycle(this, lens, cases.addUseCase(capture).build());
+            imageCapture = capture;
+        }
+    }
+
+    private void capture() {
+        if (recording != null) {
+            busy = true;
+            recording.stop();
+            status.setText("Guardando video…");
+            updateControls();
+        } else if (videoMode && videoCapture != null) {
+            boolean hasAudio = hasPermission(Manifest.permission.RECORD_AUDIO);
+            boolean requested = getPreferences(MODE_PRIVATE).getBoolean("microphone_requested", false);
+            if (!hasAudio && !requested) {
+                getPreferences(MODE_PRIVATE).edit().putBoolean("microphone_requested", true).apply();
+                microphonePermission.launch(Manifest.permission.RECORD_AUDIO);
+            } else {
+                recordVideo(hasAudio);
+            }
+        } else if (imageCapture != null) {
+            takePhoto();
+        }
     }
 
     private void takePhoto() {
@@ -209,64 +374,110 @@ public final class CameraActivity extends ComponentActivity {
         try {
             temporary = File.createTempFile("capture-", ".jpg", getCacheDir());
         } catch (IOException error) {
-            Log.w(TAG, "Temporary capture could not be created", error);
-            status.setText(R.string.save_error);
+            finishCapture("No se pudo preparar la foto");
             return;
         }
-        shutter.setEnabled(false);
+        FilmPhoto.Filter selected = filter;
+        busy = true;
         status.setText(R.string.processing);
+        updateControls();
         imageCapture.takePicture(new ImageCapture.OutputFileOptions.Builder(temporary).build(),
-                ContextCompat.getMainExecutor(this), new ImageCapture.OnImageSavedCallback() {
+                PHOTO_WORKER, new ImageCapture.OnImageSavedCallback() {
                     @Override
                     public void onImageSaved(ImageCapture.OutputFileResults result) {
-                        if (isDestroyed()) {
-                            temporary.delete();
-                            return;
-                        }
-                        photoWorker.execute(() -> {
-                            int message = R.string.saved;
-                            try {
-                                FilmPhoto.develop(getContentResolver(), temporary);
-                            } catch (IOException | RuntimeException error) {
-                                Log.w(TAG, "Film photo could not be saved", error);
-                                message = R.string.save_error;
-                            } finally {
-                                temporary.delete();
-                            }
-                            int outcome = message;
-                            runOnUiThread(() -> finishCapture(outcome));
-                        });
+                        storePhoto(temporary, selected);
                     }
 
                     @Override
                     public void onError(ImageCaptureException error) {
-                        Log.w(TAG, "Camera capture failed", error);
+                        Log.w(TAG, "Photo capture failed", error);
                         temporary.delete();
-                        finishCapture(R.string.save_error);
+                        runOnUiThread(() -> finishCapture("No se pudo tomar la foto"));
                     }
                 });
     }
 
-    private void finishCapture(int message) {
-        if (!isDestroyed()) {
-            status.setText(message);
-            shutter.setEnabled(true);
+    private void storePhoto(File source, FilmPhoto.Filter selected) {
+        File pending = null;
+        try {
+            pending = library.newCapture(false);
+            FilmPhoto.develop(source, pending, selected);
+            library.publish(pending);
+            runOnUiThread(() -> finishCapture("Foto guardada en Biblioteca"));
+        } catch (IOException | RuntimeException error) {
+            Log.w(TAG, "Photo processing failed", error);
+            runOnUiThread(() -> finishCapture("No se pudo guardar la foto"));
+        } finally {
+            source.delete();
+            if (pending != null) {
+                pending.delete();
+            }
         }
     }
 
-    private void setAction(int label, Runnable action) {
-        shutter.setText(label);
-        shutter.setOnClickListener(view -> action.run());
-        shutter.setEnabled(true);
+    private void recordVideo(boolean audio) {
+        File pending = null;
+        try {
+            pending = library.newCapture(true);
+            File target = pending;
+            var prepared = videoCapture.getOutput().prepareRecording(this,
+                    new FileOutputOptions.Builder(target).build());
+            if (audio && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED) {
+                prepared = prepared.withAudioEnabled();
+            }
+            recording = prepared.start(ContextCompat.getMainExecutor(this), event -> {
+                if (event instanceof VideoRecordEvent.Finalize result) {
+                    recording = null;
+                    String message = "Video guardado en Biblioteca";
+                    try {
+                        boolean interruptedWithData = result.getError()
+                                == VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE
+                                && result.getRecordingStats().getRecordedDurationNanos() > 0;
+                        if ((result.hasError() && !interruptedWithData) || target.length() == 0) {
+                            throw new IOException("Recording failed: " + result.getError(), result.getCause());
+                        }
+                        library.publish(target);
+                    } catch (IOException error) {
+                        Log.w(TAG, "Video could not be saved", error);
+                        target.delete();
+                        message = "No se pudo guardar el video";
+                    }
+                    finishCapture(message);
+                }
+            });
+            status.setText(audio ? "Grabando…" : "Grabando sin audio…");
+            updateControls();
+        } catch (IOException | RuntimeException error) {
+            if (pending != null) {
+                pending.delete();
+            }
+            Log.w(TAG, "Recording could not start", error);
+            finishCapture("No se pudo iniciar el video");
+        }
+    }
+
+    private void finishCapture(String message) {
+        busy = false;
+        if (!isDestroyed()) {
+            status.setText(message);
+            updateControls();
+        }
     }
 
     private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+        return CaptureUi.dp(this, value);
     }
 
     @Override
-    protected void onDestroy() {
-        photoWorker.shutdown();
-        super.onDestroy();
+    protected void onStop() {
+        if (recording != null && !busy) {
+            busy = true;
+            recording.stop();
+            status.setText("Guardando video…");
+            updateControls();
+        }
+        super.onStop();
     }
+
 }

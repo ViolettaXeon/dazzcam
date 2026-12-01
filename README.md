@@ -1,16 +1,19 @@
 # Fotograma
 
-Prototipo para Android de una cámara fotográfica con un efecto original inspirado en película de 16 mm. CameraX muestra el encuadre y el efecto se aplica al disparar. El revelado combina una curva de color cálida, grano, viñeta y una fuga de luz suave. Las fotos se guardan como JPEG en `Pictures/Fotograma`, con un máximo de 2400 píxeles en el lado largo.
+Cámara Android con controles translúcidos, filtros de foto y una biblioteca privada. La app abre directamente en el visor en vertical u horizontal.
+
+- **Foto.** Elige Original, 16 mm, Blanco y negro o Luz fría desde **Filtros**. El filtro se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
+- **Video.** Cambia a Video y pulsa el disparador para empezar o detener la grabación. La app graba con audio si le concedes acceso al micrófono. Si lo deniegas, guarda video silencioso.
+- **Biblioteca.** Abre una foto o un video para verlo. Pulsa **Exportar a la galería** para guardar una copia en `Pictures/Fotograma` o `Movies/Fotograma`. Las capturas privadas se eliminan al desinstalar la app o borrar sus datos.
 
 ## Abrir en Android Studio
 
-1. Clona este repositorio y abre su carpeta raíz en Android Studio.
-2. Instala Android SDK Platform 35 desde **Tools → SDK Manager** y usa JDK 17 o el JDK integrado compatible con Gradle 8.9.
-3. Sincroniza el proyecto con Gradle y ejecuta el módulo `app` en un teléfono con Android 10 o posterior.
-4. En el teléfono, concede permiso de cámara, toma una foto y búscala en el álbum Fotograma.
+1. Clona el repositorio y abre su carpeta raíz en Android Studio.
+2. Instala Android SDK Platform 35 desde **Tools → SDK Manager** y usa JDK 17 o 21 para Gradle.
+3. Sincroniza el proyecto y ejecuta el módulo `app` en un teléfono con Android 10 o posterior.
 
 También puedes verificar la compilación con `./gradlew :app:assembleDebug` o `gradlew.bat :app:assembleDebug` en Windows.
 
 ## Compilar y firmar
 
-En Android Studio, abre **Build → Generate Signed Bundle / APK**, selecciona `app` y la variante `release`, y usa tu propio almacén de claves. El repositorio contiene el proyecto fuente y el Gradle Wrapper. La implementación del efecto genera el grano y la fuga de luz por código.
+En Android Studio, abre **Build → Generate Signed Bundle / APK**, selecciona `app` y la variante `release`, y usa tu almacén de claves. El ID de la app es `app.veiledlight.studio`.

@@ -1,33 +1,43 @@
 package com.violettaxeon.fotograma;
 
-import android.content.ContentResolver;
-import android.content.ContentValues;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
-import android.net.Uri;
-import android.os.Environment;
-import android.provider.MediaStore;
 
 import androidx.exifinterface.media.ExifInterface;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.Locale;
 import java.util.Random;
-import java.util.UUID;
 
 final class FilmPhoto {
     private static final int MAX_EDGE = 2400;
 
     private FilmPhoto() {}
 
-    static void develop(ContentResolver resolver, File source) throws IOException {
+    enum Filter {
+        ORIGINAL("Original"), FILM("16 mm"), MONO("Blanco y negro"), COOL("Luz fría");
+
+        final String label;
+
+        Filter(String label) {
+            this.label = label;
+        }
+    }
+
+    static void develop(File source, File destination, Filter filter) throws IOException {
         Bitmap photo = readUpright(source);
         try {
-            applyEffect(photo, new Random());
-            save(resolver, photo);
+            if (filter != Filter.ORIGINAL) {
+                applyEffect(photo, filter, new Random());
+            }
+            try (OutputStream output = new FileOutputStream(destination)) {
+                if (!photo.compress(Bitmap.CompressFormat.JPEG, 94, output)) {
+                    throw new IOException("JPEG encoding failed");
+                }
+            }
         } finally {
             photo.recycle();
         }
@@ -79,9 +89,13 @@ final class FilmPhoto {
         return upright;
     }
 
-    private static void applyEffect(Bitmap image, Random random) {
+    private static void applyEffect(Bitmap image, Filter filter, Random random) {
         int width = image.getWidth();
         int height = image.getHeight();
+        boolean mono = filter == Filter.MONO;
+        boolean warm = filter == Filter.FILM;
+        float redGain = warm ? 1.04f : 0.91f;
+        float blueGain = warm ? 0.88f : 1.08f;
         int[] row = new int[width];
         boolean leakOnLeft = random.nextBoolean();
         float leakCenter = 0.22f + random.nextFloat() * 0.56f;
@@ -101,13 +115,18 @@ final class FilmPhoto {
                 float dx = 2f * fx - 1f;
                 float vignette = 1f - 0.21f * Math.min(1f, (dx * dx + dy * dy) / 1.7f);
                 float edge = 1f - (leakOnLeft ? fx : 1f - fx);
-                float leak = leakStrength * edge * edge * edge * edge * leakY;
+                float leak = (warm ? leakStrength : 0f) * edge * edge * edge * edge * leakY;
                 float grain = (random.nextFloat() - random.nextFloat())
                         * (0.10f + 0.04f * (1f - luma));
                 float fade = 0.025f + grain;
-                int r = channel(tone(red * 0.86f + luma * 0.14f) * vignette * 1.04f + fade + leak);
+                if (mono) {
+                    int grey = channel(tone(luma) * vignette + fade);
+                    row[x] = 0xff000000 | (grey << 16) | (grey << 8) | grey;
+                    continue;
+                }
+                int r = channel(tone(red * 0.86f + luma * 0.14f) * vignette * redGain + fade + leak);
                 int g = channel(tone(green * 0.86f + luma * 0.14f) * vignette * 0.97f + fade + leak * 0.42f);
-                int b = channel(tone(blue * 0.86f + luma * 0.14f) * vignette * 0.88f + fade + leak * 0.09f);
+                int b = channel(tone(blue * 0.86f + luma * 0.14f) * vignette * blueGain + fade + leak * 0.09f);
                 row[x] = 0xff000000 | (r << 16) | (g << 8) | b;
             }
             image.setPixels(row, 0, width, 0, y, width, 1);
@@ -122,36 +141,4 @@ final class FilmPhoto {
         return Math.round(255f * Math.max(0f, Math.min(1f, value)));
     }
 
-    private static void save(ContentResolver resolver, Bitmap photo) throws IOException {
-        ContentValues values = new ContentValues();
-        String filename = String.format(Locale.ROOT, "Fotograma_%d_%s.jpg",
-                System.currentTimeMillis(), UUID.randomUUID().toString().substring(0, 8));
-        values.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
-        values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
-        values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Fotograma");
-        values.put(MediaStore.Images.Media.IS_PENDING, 1);
-        Uri destination = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-        if (destination == null) {
-            throw new IOException("MediaStore could not create an image");
-        }
-
-        boolean published = false;
-        try {
-            try (OutputStream output = resolver.openOutputStream(destination)) {
-                if (output == null || !photo.compress(Bitmap.CompressFormat.JPEG, 94, output)) {
-                    throw new IOException("JPEG encoding failed");
-                }
-            }
-            ContentValues complete = new ContentValues();
-            complete.put(MediaStore.Images.Media.IS_PENDING, 0);
-            if (resolver.update(destination, complete, null, null) != 1) {
-                throw new IOException("MediaStore could not publish the image");
-            }
-            published = true;
-        } finally {
-            if (!published) {
-                resolver.delete(destination, null, null);
-            }
-        }
-    }
 }
