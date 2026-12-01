@@ -8,4 +8,7 @@
     <string name="camera_error">No se pudo abrir la cámara.</string>
     <string name="camera_retry">Reintentar</string>
     <string name="processing">Revelando foto…</string>
+    <string name="filter_title">Filtros</string>
+    <string name="filter_back">Volver</string>
+    <string name="filter_photo_section">FOTOGRAFÍA</string>
 </resources>

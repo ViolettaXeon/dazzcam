@@ -12,6 +12,7 @@
         android:theme="@style/AppTheme"
         android:allowBackup="false">
         <activity android:name=".LibraryActivity" android:exported="false" />
+        <activity android:name=".FilterActivity" android:exported="false" />
         <activity
             android:name=".CameraActivity"
             android:exported="true">

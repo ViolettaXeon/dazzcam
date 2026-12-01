@@ -16,10 +16,10 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
+import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.camera.core.CameraSelector;
@@ -53,6 +53,9 @@ public final class CameraActivity extends ComponentActivity {
                     showPermissionAction();
                 }
             });
+    private final ActivityResultLauncher<Intent> filterPicker = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), this::applyFilterSelection);
+
     private PrivateLibrary library;
     private PreviewView viewfinder;
     private TextView shutter;
@@ -163,7 +166,7 @@ public final class CameraActivity extends ComponentActivity {
         top.setMargins(dp(12), dp(12), dp(12), 0);
         frame.addView(gridButton, top);
 
-        filterButton = CaptureUi.control(this, "", this::showFilters);
+        filterButton = CaptureUi.control(this, "", view -> showFilters());
         FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
         bottom.setMargins(dp(12), 0, dp(12), dp(12));
         frame.addView(filterButton, bottom);
@@ -242,22 +245,21 @@ public final class CameraActivity extends ComponentActivity {
         shutter.setAlpha(shutter.isEnabled() ? 1f : 0.43f);
     }
 
-    private void showFilters(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        FilmPhoto.Filter[] filters = FilmPhoto.Filter.values();
-        for (int i = 0; i < filters.length; i++) {
-            menu.getMenu().add(0, i, i, filters[i].label).setChecked(filters[i] == filter);
+    private void showFilters() {
+        Intent intent = new Intent(this, FilterActivity.class)
+                .putExtra(FilterActivity.EXTRA_FILTER, filter.name());
+        filterPicker.launch(intent);
+    }
+
+    private void applyFilterSelection(ActivityResult result) {
+        if (result.getResultCode() != RESULT_OK || result.getData() == null) {
+            return;
         }
-        menu.getMenu().setGroupCheckable(0, true, true);
-        menu.setOnMenuItemClickListener(item -> {
-            filter = filters[item.getItemId()];
-            getPreferences(MODE_PRIVATE).edit().putString("filter", filter.name()).apply();
-            status.setText(filter == FilmPhoto.Filter.ORIGINAL
-                    ? "Foto con color original" : "El filtro se aplica al disparar");
-            updateControls();
-            return true;
-        });
-        menu.show();
+        filter = FilterActivity.readFilter(result.getData());
+        getPreferences(MODE_PRIVATE).edit().putString("filter", filter.name()).apply();
+        status.setText(filter == FilmPhoto.Filter.ORIGINAL
+                ? "Foto con color original" : "El filtro se aplica al disparar");
+        updateControls();
     }
 
     private boolean hasPermission(String name) {
