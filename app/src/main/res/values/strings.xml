@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Fotograma</string>
+    <string name="mode">Película 16 mm</string>
+    <string name="capture">Tomar foto</string>
+    <string name="allow_camera">Permitir cámara</string>
+    <string name="camera_loading">Abriendo cámara…</string>
+    <string name="camera_permission">Activa el permiso de cámara para tomar fotos.</string>
+    <string name="camera_settings">Abrir ajustes</string>
+    <string name="camera_error">No se pudo abrir la cámara.</string>
+    <string name="camera_retry">Reintentar</string>
+    <string name="processing">Revelando foto…</string>
+    <string name="ready">El efecto se aplica al tomar la foto.</string>
+    <string name="saved">Foto guardada en Imágenes › Fotograma.</string>
+    <string name="save_error">No se pudo guardar la foto.</string>
+</resources>
