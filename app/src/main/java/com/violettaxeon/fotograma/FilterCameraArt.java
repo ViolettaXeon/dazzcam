@@ -11,9 +11,9 @@ import android.view.View;
 /** Original camera illustrations drawn at the size of the filter cards. */
 final class FilterCameraArt extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final FilmPhoto.Filter filter;
+    private final CaptureFilter filter;
 
-    FilterCameraArt(Context context, FilmPhoto.Filter filter) {
+    FilterCameraArt(Context context, CaptureFilter filter) {
         super(context);
         this.filter = filter;
     }
@@ -36,6 +36,16 @@ final class FilterCameraArt extends View {
             case MONO -> drawCompact(canvas, false);
             case COOL -> drawCompact(canvas, true);
             case LOW_EXPOSURE -> drawLowExposureCamera(canvas);
+            case CCD_R -> drawRetroBody(canvas, 0xffded9ce, 0xff686460, 0xffaa4054, 0xff849aaf);
+            case CLASSIC_U -> drawRetroBody(canvas, 0xff7a847e, 0xff263532, 0xffc9773b, 0xff98aa80);
+            case INST_C -> drawInstantCamera(canvas);
+            case CPM35 -> drawRetroBody(canvas, 0xffc3b29c, 0xff605545, 0xff475e64, 0xff74869f);
+            case HOGA -> drawRetroBody(canvas, 0xffd2c2ae, 0xff9c463e, 0xffd68655, 0xff6e8693);
+            case VHS -> drawCamcorder(canvas, 0xff75828f, 0xff3e5572);
+            case EIGHT_MM -> drawCamcorder(canvas, 0xffaa8845, 0xffe1ad51);
+            case SLIDE_P -> drawCamcorder(canvas, 0xffb19b86, 0xffd47864);
+            case V_FUNS -> drawCamcorder(canvas, 0xff875677, 0xffe98176);
+            case V_CLASSIC -> drawCamcorder(canvas, 0xff8b8275, 0xffaab4a2);
         }
         canvas.restoreToCount(saved);
     }
@@ -71,6 +81,34 @@ final class FilterCameraArt extends View {
         rounded(canvas, 92, 28, 110, 35, 2, 0xffb58d63);
         lens(canvas, 69, 52, 21, 0xffc59a64);
         circle(canvas, 105, 46, 2.5f, 0xffe6ac73);
+    }
+
+    private void drawCamcorder(Canvas canvas, int shell, int accent) {
+        rounded(canvas, 32, 16, 74, 32, 6, 0xff263137);
+        gradient(canvas, 25, 28, 103, 72, 10, shell, 0xff243034);
+        rounded(canvas, 32, 35, 69, 59, 4, 0xff243034);
+        rounded(canvas, 37, 40, 64, 44, 2, accent);
+        rounded(canvas, 95, 38, 115, 63, 5, 0xff37454c);
+        lens(canvas, 109, 50, 13, accent);
+        circle(canvas, 79, 39, 3, 0xffed9978);
+    }
+
+    private void drawRetroBody(Canvas canvas, int top, int base, int accent, int lensTint) {
+        rounded(canvas, 31, 18, 48, 26, 3, top);
+        gradient(canvas, 20, 23, 124, 73, 11, top, base);
+        rounded(canvas, 24, 39, 119, 69, 6, base);
+        rounded(canvas, 30, 43, 48, 60, 4, accent);
+        rounded(canvas, 96, 29, 113, 36, 2, 0xffeae3d4);
+        lens(canvas, 76, 51, 20, lensTint);
+    }
+
+    private void drawInstantCamera(Canvas canvas) {
+        gradient(canvas, 33, 14, 111, 75, 16, 0xfffff7e7, 0xffae9f8b);
+        rounded(canvas, 38, 40, 106, 68, 7, 0xffddd0bb);
+        rounded(canvas, 84, 23, 100, 33, 3, 0xff414751);
+        circle(canvas, 49, 34, 5, 0xffbf725a);
+        lens(canvas, 73, 48, 18, 0xff967786);
+        rounded(canvas, 50, 68, 94, 71, 2, 0xff706356);
     }
 
     private void drawCompact(Canvas canvas, boolean cool) {

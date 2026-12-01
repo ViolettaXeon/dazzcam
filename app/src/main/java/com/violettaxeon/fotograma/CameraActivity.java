@@ -10,6 +10,8 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
@@ -70,7 +72,11 @@ public final class CameraActivity extends ComponentActivity {
     private ImageCapture imageCapture;
     private VideoCapture<Recorder> videoCapture;
     private Recording recording;
-    private FilmPhoto.Filter filter = FilmPhoto.Filter.FILM;
+    private CaptureFilter filter = CaptureFilter.FILM;
+    private CaptureFilter videoFilter = CaptureFilter.ORIGINAL;
+    private HandlerThread videoEffectsThread;
+    private VideoLook videoLook;
+    private boolean videoEffectFailed;
     private boolean opening;
     private boolean videoMode;
     private boolean front;
@@ -92,8 +98,9 @@ public final class CameraActivity extends ComponentActivity {
             videoMode = state.getBoolean("video");
             front = state.getBoolean("front");
         }
-        String selected = getPreferences(MODE_PRIVATE).getString("filter", FilmPhoto.Filter.FILM.name());
-        filter = FilmPhoto.Filter.valueOf(selected);
+        var preferences = getPreferences(MODE_PRIVATE);
+        filter = CaptureFilter.fromName(preferences.getString("filter", null), false);
+        videoFilter = CaptureFilter.fromName(preferences.getString("video_filter", null), true);
         buildScreen();
         viewfinder.post(() -> {
             if (hasPermission(Manifest.permission.CAMERA)) {
@@ -230,9 +237,8 @@ public final class CameraActivity extends ComponentActivity {
         switchLens.setAlpha(switchLens.isEnabled() ? 1f : 0.6f);
         gallery.setEnabled(!busy && recording == null);
         gallery.setAlpha(gallery.isEnabled() ? 1f : 0.6f);
-        filterButton.setVisibility(videoMode ? View.GONE : View.VISIBLE);
-        filterButton.setText("Filtros  ·  " + filter.label);
-        filterButton.setEnabled(!busy);
+        filterButton.setText("Filtros  ·  " + (videoMode ? videoFilter : filter).label);
+        filterButton.setEnabled(canChange);
         shutter.setEnabled(ready && !busy);
         shutter.setText(recording != null ? "■" : videoMode ? "●" : "");
         shutter.setTextSize(25);
@@ -247,7 +253,8 @@ public final class CameraActivity extends ComponentActivity {
 
     private void showFilters() {
         Intent intent = new Intent(this, FilterActivity.class)
-                .putExtra(FilterActivity.EXTRA_FILTER, filter.name());
+                .putExtra(FilterActivity.EXTRA_VIDEO, videoMode)
+                .putExtra(FilterActivity.EXTRA_FILTER, (videoMode ? videoFilter : filter).name());
         filterPicker.launch(intent);
     }
 
@@ -255,9 +262,22 @@ public final class CameraActivity extends ComponentActivity {
         if (result.getResultCode() != RESULT_OK || result.getData() == null) {
             return;
         }
-        filter = FilterActivity.readFilter(result.getData());
+        String selected = result.getData().getStringExtra(FilterActivity.EXTRA_FILTER);
+        if (videoMode) {
+            CaptureFilter choice = CaptureFilter.fromName(selected, true);
+            boolean changed = choice != videoFilter;
+            videoFilter = choice;
+            getPreferences(MODE_PRIVATE).edit().putString("video_filter", choice.name()).apply();
+            if (hasPermission(Manifest.permission.CAMERA) && (changed || videoCapture == null)) {
+                openCamera();
+            } else {
+                updateControls();
+            }
+            return;
+        }
+        filter = CaptureFilter.fromName(selected, false);
         getPreferences(MODE_PRIVATE).edit().putString("filter", filter.name()).apply();
-        status.setText(filter == FilmPhoto.Filter.ORIGINAL
+        status.setText(filter == CaptureFilter.ORIGINAL
                 ? "Foto con color original" : "El filtro se aplica al disparar");
         updateControls();
     }
@@ -309,6 +329,7 @@ public final class CameraActivity extends ComponentActivity {
                 bindCamera();
                 status.setText(videoMode ? "Listo para grabar" : "Listo para disparar");
             } catch (Exception error) {
+                closeVideoLook();
                 Log.w(TAG, "Camera binding failed", error);
                 status.setText(R.string.camera_error);
                 permissionButton.setText(R.string.camera_retry);
@@ -337,7 +358,18 @@ public final class CameraActivity extends ComponentActivity {
         }
 
         provider.unbindAll();
+        closeVideoLook();
+        videoEffectFailed = false;
         if (videoMode) {
+            if (videoFilter != CaptureFilter.ORIGINAL) {
+                if (videoEffectsThread == null) {
+                    videoEffectsThread = new HandlerThread("Fotograma video effects");
+                    videoEffectsThread.start();
+                }
+                videoLook = new VideoLook(videoFilter, new Handler(videoEffectsThread.getLooper()),
+                        this::onVideoEffectError);
+                cases.addEffect(videoLook.effect);
+            }
             VideoCapture<Recorder> capture = VideoCapture.withOutput(new Recorder.Builder().build());
             capture.setTargetRotation(rotation);
             provider.bindToLifecycle(this, lens, cases.addUseCase(capture).build());
@@ -348,6 +380,30 @@ public final class CameraActivity extends ComponentActivity {
                     .setTargetRotation(rotation).build();
             provider.bindToLifecycle(this, lens, cases.addUseCase(capture).build());
             imageCapture = capture;
+        }
+    }
+
+    private void onVideoEffectError(VideoLook failedLook, Throwable error) {
+        runOnUiThread(() -> {
+            if (videoLook != failedLook || isDestroyed()) {
+                return;
+            }
+            Log.w(TAG, "Video effect failed", error);
+            videoEffectFailed = true;
+            videoCapture = null;
+            if (recording != null && !busy) {
+                busy = true;
+                recording.stop();
+            }
+            status.setText(R.string.video_effect_error);
+            updateControls();
+        });
+    }
+
+    private void closeVideoLook() {
+        if (videoLook != null) {
+            videoLook.close();
+            videoLook = null;
         }
     }
 
@@ -379,7 +435,7 @@ public final class CameraActivity extends ComponentActivity {
             finishCapture("No se pudo preparar la foto");
             return;
         }
-        FilmPhoto.Filter selected = filter;
+        CaptureFilter selected = filter;
         busy = true;
         status.setText(R.string.processing);
         updateControls();
@@ -399,7 +455,7 @@ public final class CameraActivity extends ComponentActivity {
                 });
     }
 
-    private void storePhoto(File source, FilmPhoto.Filter selected) {
+    private void storePhoto(File source, CaptureFilter selected) {
         File pending = null;
         try {
             pending = library.newCapture(false);
@@ -431,6 +487,11 @@ public final class CameraActivity extends ComponentActivity {
             recording = prepared.start(ContextCompat.getMainExecutor(this), event -> {
                 if (event instanceof VideoRecordEvent.Finalize result) {
                     recording = null;
+                    if (videoEffectFailed) {
+                        target.delete();
+                        finishCapture(getString(R.string.video_effect_error));
+                        return;
+                    }
                     String message = "Video guardado en Biblioteca";
                     try {
                         boolean interruptedWithData = result.getError()
@@ -482,4 +543,12 @@ public final class CameraActivity extends ComponentActivity {
         super.onStop();
     }
 
+    @Override
+    protected void onDestroy() {
+        closeVideoLook();
+        if (videoEffectsThread != null) {
+            videoEffectsThread.quitSafely();
+        }
+        super.onDestroy();
+    }
 }

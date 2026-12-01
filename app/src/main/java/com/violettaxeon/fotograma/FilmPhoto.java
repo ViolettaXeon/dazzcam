@@ -2,7 +2,10 @@ package com.violettaxeon.fotograma;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.RectF;
 
 import androidx.exifinterface.media.ExifInterface;
 
@@ -17,24 +20,30 @@ final class FilmPhoto {
 
     private FilmPhoto() {}
 
-    enum Filter {
-        ORIGINAL("Original"), FILM("16 mm"), MONO("Blanco y negro"), COOL("Luz fría"),
-        LOW_EXPOSURE("Baja exposición");
-
-        final String label;
-
-        Filter(String label) {
-            this.label = label;
-        }
-    }
-
-    static void develop(File source, File destination, Filter filter) throws IOException {
+    static void develop(File source, File destination, CaptureFilter filter) throws IOException {
         Bitmap photo = readUpright(source);
         try {
-            if (filter == Filter.LOW_EXPOSURE) {
-                applyLowExposure(photo, new Random());
-            } else if (filter != Filter.ORIGINAL) {
-                applyEffect(photo, filter, new Random());
+            Random random = new Random();
+            switch (filter) {
+                case ORIGINAL -> { }
+                default -> throw new IllegalArgumentException("Expected a photo filter");
+                case FILM, MONO, COOL -> applyEffect(photo, filter, random);
+                case LOW_EXPOSURE -> applyLowExposure(photo, random);
+                case CCD_R -> applyVintage(photo, new VintageLook(0.28f, 0.002f, 1.18f,
+                        1.04f, 0.98f, 1.04f, 0.020f, 0.19f, 0.09f), random);
+                case CLASSIC_U -> applyVintage(photo, new VintageLook(0.19f, 0.021f, 1.08f,
+                        1.08f, 1.01f, 0.89f, 0.10f, 0.15f, 0f), random);
+                case INST_C -> {
+                    applyVintage(photo, new VintageLook(-0.11f, 0.055f, 0.78f,
+                            1.03f, 0.99f, 0.91f, 0.050f, 0.09f, 0f), random);
+                    Bitmap framed = addInstantFrame(photo);
+                    photo.recycle();
+                    photo = framed;
+                }
+                case HOGA -> applyVintage(photo, new VintageLook(0.23f, 0.020f, 0.92f,
+                        1.08f, 0.93f, 0.96f, 0.13f, 0.43f, 0f), random);
+                case CPM35 -> applyVintage(photo, new VintageLook(0.09f, 0.026f, 0.88f,
+                        0.98f, 1.03f, 1.04f, 0.073f, 0.13f, 0f), random);
             }
             try (OutputStream output = new FileOutputStream(destination)) {
                 if (!photo.compress(Bitmap.CompressFormat.JPEG, 94, output)) {
@@ -92,11 +101,11 @@ final class FilmPhoto {
         return upright;
     }
 
-    private static void applyEffect(Bitmap image, Filter filter, Random random) {
+    private static void applyEffect(Bitmap image, CaptureFilter filter, Random random) {
         int width = image.getWidth();
         int height = image.getHeight();
-        boolean mono = filter == Filter.MONO;
-        boolean warm = filter == Filter.FILM;
+        boolean mono = filter == CaptureFilter.MONO;
+        boolean warm = filter == CaptureFilter.FILM;
         float redGain = warm ? 1.04f : 0.91f;
         float blueGain = warm ? 0.88f : 1.08f;
         int[] row = new int[width];
@@ -134,6 +143,54 @@ final class FilmPhoto {
             }
             image.setPixels(row, 0, width, 0, y, width, 1);
         }
+    }
+
+    private record VintageLook(float contrast, float fade, float saturation,
+                               float redGain, float greenGain, float blueGain,
+                               float grain, float vignette, float flash) {}
+
+    private static void applyVintage(Bitmap image, VintageLook look, Random random) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        int[] row = new int[width];
+        for (int y = 0; y < height; y++) {
+            float dy = 2f * (y + 0.5f) / height - 1f;
+            image.getPixels(row, 0, width, 0, y, width, 1);
+            for (int x = 0; x < width; x++) {
+                int pixel = row[x];
+                float red = (pixel >>> 16 & 255) / 255f;
+                float green = (pixel >>> 8 & 255) / 255f;
+                float blue = (pixel & 255) / 255f;
+                float luma = luminance(pixel);
+                float dx = 2f * (x + 0.5f) / width - 1f;
+                float distance = Math.min(1f, (dx * dx + dy * dy) / 1.6f);
+                float light = 1f - look.vignette * distance
+                        + look.flash * (1f - distance) * (1f - luma);
+                float curved = luma + look.contrast * luma * (1f - luma) * (2f * luma - 1f) * 4f;
+                float grain = (random.nextFloat() - random.nextFloat()) * look.grain * (1f - 0.5f * luma);
+                float base = curved * light * (1f - look.fade) + look.fade + grain;
+                float chroma = look.saturation * light;
+                int r = channel((base + (red - luma) * chroma) * look.redGain);
+                int g = channel((base + (green - luma) * chroma) * look.greenGain);
+                int b = channel((base + (blue - luma) * chroma) * look.blueGain);
+                row[x] = 0xff000000 | (r << 16) | (g << 8) | b;
+            }
+            image.setPixels(row, 0, width, 0, y, width, 1);
+        }
+    }
+
+    private static Bitmap addInstantFrame(Bitmap photo) {
+        int width = photo.getWidth();
+        int height = photo.getHeight();
+        Bitmap framed = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(framed);
+        canvas.drawColor(0xfff3eee3);
+        float scale = 0.82f;
+        float insetX = (1f - scale) * width / 2f;
+        float insetY = (1f - scale) * height / 3f;
+        RectF window = new RectF(insetX, insetY, insetX + scale * width, insetY + scale * height);
+        canvas.drawBitmap(photo, null, window, new Paint(Paint.FILTER_BITMAP_FLAG));
+        return framed;
     }
 
     private static void applyLowExposure(Bitmap image, Random random) {

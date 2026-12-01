@@ -20,6 +20,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
 public final class FilterActivity extends ComponentActivity {
     static final String EXTRA_FILTER = "selected_filter";
+    static final String EXTRA_VIDEO = "video_filters";
     private static final int GAP = 12;
     private static final int BACKGROUND = 0xff101418;
 
@@ -53,7 +54,9 @@ public final class FilterActivity extends ComponentActivity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        TextView section = CaptureUi.label(this, getString(R.string.filter_photo_section),
+        boolean video = getIntent().getBooleanExtra(EXTRA_VIDEO, false);
+        TextView section = CaptureUi.label(this, getString(video ? R.string.filter_video_section
+                : R.string.filter_photo_section),
                 13, CaptureUi.MUTED);
         section.setGravity(Gravity.START);
         section.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -64,8 +67,9 @@ public final class FilterActivity extends ComponentActivity {
         content.addView(section, sectionLayout);
 
         int columns = getResources().getConfiguration().screenWidthDp >= 580 ? 3 : 2;
-        FilmPhoto.Filter current = readFilter(getIntent());
-        FilmPhoto.Filter[] filters = FilmPhoto.Filter.values();
+        CaptureFilter current = CaptureFilter.fromName(getIntent().getStringExtra(EXTRA_FILTER), video);
+        CaptureFilter[] filters = java.util.Arrays.stream(CaptureFilter.values())
+                .filter(filter -> filter.availableIn(video)).toArray(CaptureFilter[]::new);
         for (int start = 0; start < filters.length; start += columns) {
             LinearLayout row = new LinearLayout(this);
             row.setBaselineAligned(false);
@@ -78,7 +82,7 @@ public final class FilterActivity extends ComponentActivity {
                     tileLayout.setMarginStart(dp(GAP));
                 }
                 if (index < filters.length) {
-                    FilmPhoto.Filter filter = filters[index];
+                    CaptureFilter filter = filters[index];
                     row.addView(createTile(filter, filter == current), tileLayout);
                 } else {
                     row.addView(new View(this), tileLayout);
@@ -88,7 +92,7 @@ public final class FilterActivity extends ComponentActivity {
         setContentView(screen);
     }
 
-    private View createTile(FilmPhoto.Filter filter, boolean selected) {
+    private View createTile(CaptureFilter filter, boolean selected) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -131,16 +135,6 @@ public final class FilterActivity extends ComponentActivity {
             finish();
         });
         return tile;
-    }
-
-    static FilmPhoto.Filter readFilter(Intent intent) {
-        String name = intent.getStringExtra(EXTRA_FILTER);
-        for (FilmPhoto.Filter filter : FilmPhoto.Filter.values()) {
-            if (filter.name().equals(name)) {
-                return filter;
-            }
-        }
-        return FilmPhoto.Filter.FILM;
     }
 
     private int dp(int value) {
