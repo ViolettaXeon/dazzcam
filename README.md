@@ -1,6 +1,6 @@
 # Fotograma
 
-Cámara Android con controles translúcidos, filtros de foto y una biblioteca privada. La app abre directamente en el visor en vertical u horizontal.
+Cámara Android con controles translúcidos, filtros de foto y una biblioteca privada. En el primer inicio aparece una guía de uso. Después, la app abre directamente en el visor en vertical u horizontal.
 
 - **Foto.** Elige Original, 16 mm, Blanco y negro, Luz fría, Baja exposición, HOGA, CCD R, Classic U, Inst C o CPM35 desde **Filtros**. El filtro se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
 - **Video.** Cambia a Video y pulsa el disparador para empezar o detener la grabación. Puedes elegir Original, VHS, 8 mm, Slide P, V FunS o V Classic desde **Filtros**. La app graba con audio si le concedes acceso al micrófono. Si lo deniegas, guarda video silencioso.

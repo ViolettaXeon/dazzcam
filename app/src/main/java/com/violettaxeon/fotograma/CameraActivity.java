@@ -46,6 +46,7 @@ import java.util.concurrent.Executors;
 
 public final class CameraActivity extends ComponentActivity {
     private static final String TAG = "Fotograma";
+    private static final String WELCOME_SEEN = "welcome_seen";
     private static final ExecutorService PHOTO_WORKER = Executors.newSingleThreadExecutor();
     private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
@@ -101,6 +102,17 @@ public final class CameraActivity extends ComponentActivity {
         var preferences = getPreferences(MODE_PRIVATE);
         filter = CaptureFilter.fromName(preferences.getString("filter", null), false);
         videoFilter = CaptureFilter.fromName(preferences.getString("video_filter", null), true);
+        if (preferences.getBoolean(WELCOME_SEEN, false)) {
+            startCameraScreen();
+        } else {
+            setContentView(new WelcomeScreen(this, () -> {
+                preferences.edit().putBoolean(WELCOME_SEEN, true).apply();
+                startCameraScreen();
+            }));
+        }
+    }
+
+    private void startCameraScreen() {
         buildScreen();
         viewfinder.post(() -> {
             if (hasPermission(Manifest.permission.CAMERA)) {
@@ -116,7 +128,7 @@ public final class CameraActivity extends ComponentActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (viewfinder.isLaidOut() && hasPermission(Manifest.permission.CAMERA)
+        if (viewfinder != null && viewfinder.isLaidOut() && hasPermission(Manifest.permission.CAMERA)
                 && !opening && provider == null) {
             openCamera();
         }
