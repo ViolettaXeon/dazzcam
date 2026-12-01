@@ -87,6 +87,9 @@ public final class CameraActivity extends ComponentActivity {
     private final java.util.EnumMap<Mode, TextView> modeButtons = new java.util.EnumMap<>(Mode.class);
     private final ProControls pro = new ProControls();
     private TextView moreButton;
+    private LinearLayout cameraIndicators;
+    private HorizontalScrollView modeScroll;
+    private Mode centeredMode;
     private TextView proButton;
     private TextView liveButton;
     private View quickPanel;
@@ -200,6 +203,12 @@ public final class CameraActivity extends ComponentActivity {
         CaptureUi.fitSystemBars(shell, 10);
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        cameraIndicators = new LinearLayout(this);
+        cameraIndicators.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        topBar.addView(cameraIndicators, new LinearLayout.LayoutParams(0, -2, 1));
+        shell.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
         shell.addView(screen, new LinearLayout.LayoutParams(-1, 0, 1));
 
         FrameLayout frame = new FrameLayout(this);
@@ -228,7 +237,8 @@ public final class CameraActivity extends ComponentActivity {
             boolean show = quickPanel.getVisibility() != View.VISIBLE;
             quickPanel.setVisibility(show ? View.VISIBLE : View.GONE);
             moreButton.setSelected(show);
-            moreButton.setText(show ? "Cerrar" : "Controles");
+            moreButton.setText(show ? "×" : "⠿");
+            moreButton.setContentDescription(show ? "Cerrar controles" : "Abrir controles");
             if (show) {
                 quickPanel.setAlpha(0f);
                 quickPanel.animate().alpha(1f).setDuration(180).start();
@@ -236,9 +246,10 @@ public final class CameraActivity extends ComponentActivity {
             }
         });
         moreButton.setBackground(CaptureUi.liquidGlass(this, false, false));
-        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        top.setMargins(dp(12), dp(12), dp(12), 0);
-        frame.addView(moreButton, top);
+        topBar.addView(moreButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        moreButton.setText("⠿");
+        moreButton.setTextSize(20);
+        moreButton.setContentDescription("Abrir controles");
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -294,44 +305,46 @@ public final class CameraActivity extends ComponentActivity {
         dock.setPadding(dp(8), dp(8), dp(8), 0);
         screen.addView(dock, new LinearLayout.LayoutParams(landscape ? dp(196) : -1, landscape ? -1 : -2));
 
-        LinearLayout controls = new LinearLayout(this);
-        controls.setGravity(Gravity.CENTER);
-        dock.addView(controls, new LinearLayout.LayoutParams(-1, -2));
-        gallery = CaptureUi.control(this, "Biblioteca", view ->
+        FrameLayout controls = new FrameLayout(this);
+        int shutterSize = dp(landscape ? 60 : 74);
+        dock.addView(controls, new LinearLayout.LayoutParams(-1, shutterSize + dp(12)));
+        gallery = CaptureUi.control(this, "▧", view ->
                 startActivity(new Intent(this, LibraryActivity.class)));
-        switchLens = CaptureUi.control(this, "Girar", view -> {
+        gallery.setContentDescription("Biblioteca privada");
+        switchLens = CaptureUi.control(this, "⟳", view -> {
             front = !front;
             openCamera();
         });
         switchLens.setContentDescription("Cambiar cámara");
+        for (TextView side : new TextView[]{gallery, switchLens}) {
+            side.setPadding(0, 0, 0, 0);
+            side.setTextSize(25);
+            side.setBackground(CaptureUi.rounded(this, 0xff233036, 0xff526363, 28));
+        }
+        int sideSize = dp(48);
+        controls.addView(gallery, new FrameLayout.LayoutParams(sideSize, sideSize,
+                Gravity.START | Gravity.CENTER_VERTICAL));
+        controls.addView(switchLens, new FrameLayout.LayoutParams(sideSize, sideSize,
+                Gravity.END | Gravity.CENTER_VERTICAL));
         shutter = CaptureUi.control(this, "", view -> capture());
         shutter.setPadding(0, 0, 0, 0);
-        int shutterSize = dp(landscape ? 60 : 72);
-        LinearLayout.LayoutParams shutterLayout = new LinearLayout.LayoutParams(shutterSize, shutterSize);
-        shutterLayout.setMargins(dp(8), dp(4), dp(8), dp(4));
-        if (landscape) {
-            dock.addView(shutter, shutterLayout);
-            controls.addView(gallery);
-            controls.addView(switchLens);
-        } else {
-            controls.addView(gallery);
-            controls.addView(shutter, shutterLayout);
-            controls.addView(switchLens);
-        }
+        controls.addView(shutter, new FrameLayout.LayoutParams(shutterSize, shutterSize, Gravity.CENTER));
 
         status = CaptureUi.label(this, getString(R.string.camera_loading), 13, CaptureUi.MUTED);
         status.setMinHeight(dp(38));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         dock.addView(status, new LinearLayout.LayoutParams(-1, -2));
-        HorizontalScrollView modeScroll = new HorizontalScrollView(this);
+        modeScroll = new HorizontalScrollView(this);
         modeScroll.setHorizontalScrollBarEnabled(false);
         modeScroll.setFillViewport(true);
         LinearLayout modes = new LinearLayout(this);
         modes.setGravity(Gravity.CENTER);
-        modes.setBackground(CaptureUi.liquidGlass(this, false, true));
+        modeScroll.setBackground(CaptureUi.rounded(this, 0xff182226, 0xff33464a, 26));
+        modes.setPadding(dp(8), dp(3), dp(8), dp(3));
         modeScroll.addView(modes);
         for (Mode option : Mode.values()) {
             TextView button = CaptureUi.control(this, option.label, view -> selectMode(option));
+            button.setText(option.label.toUpperCase(java.util.Locale.ROOT));
             modeButtons.put(option, button);
             modes.addView(button);
         }
@@ -348,9 +361,16 @@ public final class CameraActivity extends ComponentActivity {
             TextView button = entry.getValue();
             button.setSelected(selected);
             button.setEnabled(canChange);
-            button.setTextColor(selected ? CaptureUi.BASE : CaptureUi.TEXT);
-            button.setBackground(CaptureUi.liquidGlass(this, selected, false));
+            button.setTextColor(selected ? CaptureUi.MINT : CaptureUi.MUTED);
+            button.setBackground(selected ? CaptureUi.rounded(this, 0xff344d4c, 0xff597875, 24) : null);
         }
+        if (centeredMode != captureMode) {
+            centeredMode = captureMode;
+            TextView current = modeButtons.get(captureMode);
+            modeScroll.post(() -> modeScroll.smoothScrollTo(
+                    current.getLeft() + (current.getWidth() - modeScroll.getWidth()) / 2, 0));
+        }
+        updateIndicators();
         proButton.setVisibility(captureMode == Mode.PRO ? View.VISIBLE : View.GONE);
         proButton.setEnabled(canChange && camera != null);
         liveButton.setVisibility(captureMode == Mode.PHOTO ? View.VISIBLE : View.GONE);
@@ -372,9 +392,46 @@ public final class CameraActivity extends ComponentActivity {
         shutter.setTextColor(0xff74232d);
         shutter.setContentDescription(recording != null ? "Detener grabación"
                 : isVideoMode() ? "Grabar video" : getString(R.string.capture));
-        int fill = recording != null ? 0xffffa8ae : isVideoMode() ? 0xffffd2d4 : CaptureUi.MINT;
-        shutter.setBackground(CaptureUi.rounded(this, fill, 0xfff1fffa, 64));
+        int fill = recording != null ? 0xfff15d62 : isVideoMode() ? 0xffff9fa4 : 0xfff1f8f5;
+        var core = new android.graphics.drawable.InsetDrawable(
+                CaptureUi.rounded(this, fill, Color.TRANSPARENT, 64), dp(5));
+        shutter.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                CaptureUi.rounded(this, 0xff172023, 0xffc5e0da, 64), core}));
         shutter.setAlpha(shutter.isEnabled() ? 1f : 0.43f);
+    }
+
+    private void updateIndicators() {
+        cameraIndicators.removeAllViews();
+        var prefs = CameraSettingsActivity.preferences(this);
+        int aspect = prefs.getInt(CameraSettingsActivity.ASPECT, 0);
+        if (!isVideoMode()) {
+            String ratio = captureMode == Mode.PANORAMA ? "4:3" : switch (aspect) {
+                case 1 -> "16:9";
+                case 2 -> "1:1";
+                case 3 -> "▣";
+                default -> "4:3";
+            };
+            addIndicator(ratio, "Proporción de foto " + ratio, false);
+        }
+        if (!opening && (isVideoMode() ? videoCapture != null : imageCapture != null)) {
+            CaptureFilter active = isVideoMode() ? videoFilter : filter;
+            if (active != CaptureFilter.ORIGINAL) addIndicator("◈", "Filtro activo: " + active.label, true);
+            if (liveCapture != null) addIndicator("◎", "Foto Live activa", true);
+            if (hdrActive || videoHdrActive) addIndicator("HDR", "HDR activo", true);
+            if (captureMode == Mode.PORTRAIT && portraitActive) addIndicator("ƒ", "Retrato activo", true);
+            if (prefs.getInt(CameraSettingsActivity.GRID, 1) != 0)
+                addIndicator("#", "Cuadrícula activa", false);
+            if (prefs.getBoolean(CameraSettingsActivity.LEVEL, false))
+                addIndicator("⊖", "Nivelador activo", false);
+        }
+    }
+
+    private void addIndicator(String glyph, String description, boolean highlighted) {
+        TextView indicator = CaptureUi.label(this, glyph, 12, highlighted ? CaptureUi.MINT : CaptureUi.TEXT);
+        indicator.setContentDescription(description);
+        indicator.setMinWidth(dp(34));
+        indicator.setMinHeight(dp(32));
+        cameraIndicators.addView(indicator);
     }
 
     private boolean isVideoMode() {
@@ -394,7 +451,8 @@ public final class CameraActivity extends ComponentActivity {
     private void hideQuickPanel() {
         quickPanel.setVisibility(View.GONE);
         moreButton.setSelected(false);
-        moreButton.setText("Controles");
+        moreButton.setText("⠿");
+        moreButton.setContentDescription("Abrir controles");
     }
 
     private void configureGuides() {
