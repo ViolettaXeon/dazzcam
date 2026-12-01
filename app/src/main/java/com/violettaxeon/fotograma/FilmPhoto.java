@@ -32,7 +32,7 @@ final class FilmPhoto {
         Bitmap photo = readUpright(source);
         try {
             if (filter == Filter.LOW_EXPOSURE) {
-                applyLowExposure(photo);
+                applyLowExposure(photo, new Random());
             } else if (filter != Filter.ORIGINAL) {
                 applyEffect(photo, filter, new Random());
             }
@@ -136,7 +136,7 @@ final class FilmPhoto {
         }
     }
 
-    private static void applyLowExposure(Bitmap image) {
+    private static void applyLowExposure(Bitmap image, Random random) {
         int width = image.getWidth();
         int height = image.getHeight();
         int[] previous = new int[width];
@@ -157,13 +157,20 @@ final class FilmPhoto {
                 float surrounding = 0.25f * (luminance(previous[x]) + luminance(next[x])
                         + luminance(current[Math.max(0, x - 1)])
                         + luminance(current[Math.min(width - 1, x + 1)]));
-                float detail = Math.max(-0.035f, Math.min(0.035f, (luma - surrounding) * 0.24f));
-                // Deepen midtones while bringing bright areas back toward white.
-                float gain = 0.54f + luma * (0.18f + 0.22f * luma);
-                float warmth = 0.025f * luma * (1f - luma);
-                int r = channel((pixel >>> 16 & 255) / 255f * gain + detail + warmth);
-                int g = channel((pixel >>> 8 & 255) / 255f * gain + detail);
-                int b = channel((pixel & 255) / 255f * gain + detail - warmth);
+                float detail = Math.max(-0.024f, Math.min(0.024f, (luma - surrounding) * 0.18f));
+
+                // Keep reflections bright while darkening the low and middle tones.
+                float shadowToe = 0.10f * Math.max(0f, 1f - 4f * luma);
+                float gain = 0.56f + luma * (0.34f + 0.10f * luma) - shadowToe;
+                float saturation = 0.74f + 0.15f * luma;
+                // Shared luminance grain keeps the fine texture visible without adding color noise.
+                float grainWeight = 0.060f * Math.min(1f, luma * 5f) * (1f - luma);
+                float grain = (random.nextFloat() - random.nextFloat()) * grainWeight;
+                float base = luma * gain + detail + grain;
+                float chroma = saturation * gain;
+                int r = channel(base + ((pixel >>> 16 & 255) / 255f - luma) * chroma);
+                int g = channel(base + ((pixel >>> 8 & 255) / 255f - luma) * chroma);
+                int b = channel(base + ((pixel & 255) / 255f - luma) * chroma);
                 output[x] = 0xff000000 | (r << 16) | (g << 8) | b;
             }
             image.setPixels(output, 0, width, 0, y, width, 1);
