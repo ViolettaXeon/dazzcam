@@ -2,13 +2,15 @@
 
 Cámara Android con controles translúcidos, filtros de foto y una biblioteca privada. En el primer inicio aparece una guía de uso. Después, la app abre directamente en el visor en vertical u horizontal.
 
-- **Foto.** Elige Original, 16 mm, Blanco y negro, Luz fría, Baja exposición, HOGA, CCD R, Classic U, Inst C o CPM35 desde **Filtros**. El filtro se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
-- **Video.** Cambia a Video y pulsa el disparador para empezar o detener la grabación. Puedes elegir Original, VHS, 8 mm, Slide P, V FunS o V Classic desde **Filtros**. La app graba con audio si le concedes acceso al micrófono. Si lo deniegas, guarda video silencioso.
+- **Foto.** Elige Original, 16 mm, Blanco y negro, Luz fría, Baja exposición, HOGA, CCD R, Classic U, Inst C o CPM35 desde **Controles → Estilos**. El filtro se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
+- **Video.** Cambia a Video y pulsa el disparador para empezar o detener la grabación. Puedes elegir Original, VHS, 8 mm, Slide P, V FunS o V Classic desde **Controles → Estilos**. La app graba con audio si le concedes acceso al micrófono. Si lo deniegas, guarda video silencioso.
 - **Biblioteca.** Abre una foto o un video para verlo. Pulsa **Exportar a la galería** para guardar una copia en `Pictures/Fotograma` o `Movies/Fotograma`. Las capturas privadas se eliminan al desinstalar la app o borrar sus datos.
 
 ## Controles de cámara
 
-- **Configuración.** Abre **Controles → Configuración** para elegir la proporción de foto, la calidad de video, las guías, el nivelador y la ubicación aproximada. Las opciones de video dependen del lente.
+El panel de seis puntos reúne Flash o Linterna, Profundidad, Live, Temporizador, Exposición, Estilos, Proporción, Noche, Cuadrícula, Nivelador y Formato. Las opciones de Noche y desenfoque dependen de las extensiones que anuncie el lente. Formato ajusta el tamaño de salida JPEG o la calidad de video MP4.
+
+- **Configuración.** Abre **Controles → Configuración completa** para elegir la proporción de foto, la calidad de video, las guías, el nivelador y la ubicación aproximada. Las opciones de video dependen del lente.
 - **Pro.** Ajusta ISO y obturación si el sensor lo permite, compensación EV en exposición automática, contraste y balance de blancos. Toca el visor para enfocar. En Pro puedes mantener bloqueado ese enfoque.
 - **Retrato y HDR.** El desenfoque de retrato y la captura HDR de foto dependen de las extensiones del dispositivo. La foto HDR se revela como JPEG. El video usa HLG de 10 bits con el filtro Original cuando el lente y el codificador lo permiten.
 - **Foto Live.** Después de tocar el disparador, Fotograma graba un clip silencioso de unos tres segundos y toma la foto durante el clip. Puedes reproducirlo desde la foto en Biblioteca y exportar el JPEG y el MP4 por separado. Live y HDR de foto son modos de captura alternativos.
