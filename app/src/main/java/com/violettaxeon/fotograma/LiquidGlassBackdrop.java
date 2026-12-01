@@ -72,7 +72,7 @@ final class LiquidGlassBackdrop extends View {
                 canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
             }
         }
-        postInvalidateDelayed(180);
+        postInvalidateDelayed(CameraHardware.isMotoG05() ? 350 : 180);
     }
 
     private static TextureView findTexture(View node) {

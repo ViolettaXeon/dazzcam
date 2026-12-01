@@ -14,6 +14,8 @@ final class ViewfinderGuides extends View implements SensorEventListener {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final SensorManager sensors;
     private final Sensor gravity;
+    private float filteredX, filteredY;
+    private boolean hasSample;
     private int grid;
     private boolean level;
     private float roll = Float.NaN;
@@ -22,7 +24,9 @@ final class ViewfinderGuides extends View implements SensorEventListener {
     ViewfinderGuides(Context context) {
         super(context);
         sensors = context.getSystemService(SensorManager.class);
-        gravity = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+        Sensor preferred = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+        gravity = preferred != null || sensors == null ? preferred
+                : sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
@@ -44,6 +48,7 @@ final class ViewfinderGuides extends View implements SensorEventListener {
     void pause() {
         if (sensors != null) sensors.unregisterListener(this);
         roll = Float.NaN;
+        hasSample = false;
     }
 
     @Override
@@ -84,6 +89,13 @@ final class ViewfinderGuides extends View implements SensorEventListener {
     public void onSensorChanged(SensorEvent event) {
         if (!level || getDisplay() == null) return;
         float x = event.values[0], y = event.values[1];
+        if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+            filteredX = hasSample ? 0.85f * filteredX + 0.15f * x : x;
+            filteredY = hasSample ? 0.85f * filteredY + 0.15f * y : y;
+            hasSample = true;
+            x = filteredX;
+            y = filteredY;
+        }
         if (Math.hypot(x, y) < 3f) {
             roll = Float.NaN;
         } else {

@@ -77,7 +77,7 @@ public final class CameraActivity extends ComponentActivity {
     private TextView shutter;
     private TextView status;
     private enum Mode {
-        PHOTO("Foto"), VIDEO("Video"), PRO("Pro"), PORTRAIT("Retrato"), PANORAMA("Panorámica");
+        PORTRAIT("Retrato"), VIDEO("Video"), PHOTO("Foto"), PRO("Pro"), PANORAMA("Panorámica");
 
         final String label;
         Mode(String label) { this.label = label; }
@@ -87,6 +87,10 @@ public final class CameraActivity extends ComponentActivity {
     private final java.util.EnumMap<Mode, TextView> modeButtons = new java.util.EnumMap<>(Mode.class);
     private final ProControls pro = new ProControls();
     private TextView moreButton;
+    private TextView modeAction;
+    private boolean recordingPaused;
+    private boolean pausePending;
+    private int portraitStrength = 100;
     private LinearLayout cameraIndicators;
     private HorizontalScrollView modeScroll;
     private Mode centeredMode;
@@ -146,8 +150,9 @@ public final class CameraActivity extends ComponentActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         library = new PrivateLibrary(this);
         if (state != null) {
-            captureMode = Mode.values()[state.getInt("capture_mode")];
+            captureMode = Mode.valueOf(state.getString("mode_name", Mode.PHOTO.name()));
             front = state.getBoolean("front");
+            portraitStrength = state.getInt("portrait_strength", 100);
         }
         var preferences = getPreferences(MODE_PRIVATE);
         filter = CaptureFilter.fromName(preferences.getString("filter", null), false);
@@ -191,8 +196,9 @@ public final class CameraActivity extends ComponentActivity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putInt("capture_mode", captureMode.ordinal());
+        state.putString("mode_name", captureMode.name());
         state.putBoolean("front", front);
+        state.putInt("portrait_strength", portraitStrength);
     }
 
     private void buildScreen() {
@@ -204,9 +210,9 @@ public final class CameraActivity extends ComponentActivity {
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         LinearLayout topBar = new LinearLayout(this);
-        topBar.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        topBar.setGravity(Gravity.CENTER);
         cameraIndicators = new LinearLayout(this);
-        cameraIndicators.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        cameraIndicators.setGravity(Gravity.CENTER);
         topBar.addView(cameraIndicators, new LinearLayout.LayoutParams(0, -2, 1));
         shell.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
         shell.addView(screen, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -246,7 +252,7 @@ public final class CameraActivity extends ComponentActivity {
             }
         });
         moreButton.setBackground(CaptureUi.liquidGlass(this, false, false));
-        topBar.addView(moreButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
         moreButton.setText("⠿");
         moreButton.setTextSize(20);
         moreButton.setContentDescription("Abrir controles");
@@ -262,7 +268,7 @@ public final class CameraActivity extends ComponentActivity {
         panel.addView(filterButton, new LinearLayout.LayoutParams(-1, -2));
         proButton = CaptureUi.control(this, "Controles Pro", view -> {
             hideQuickPanel();
-            if (camera != null) pro.show(this, camera, () -> pro.apply(camera));
+            if (camera != null) pro.show(this, camera, CameraHardware.isMotoG05() && front, () -> pro.apply(camera));
         });
         panel.addView(proButton, new LinearLayout.LayoutParams(-1, -2));
         liveButton = CaptureUi.control(this, "", view -> {
@@ -322,9 +328,13 @@ public final class CameraActivity extends ComponentActivity {
             side.setBackground(CaptureUi.rounded(this, 0xff233036, 0xff526363, 28));
         }
         int sideSize = dp(48);
-        controls.addView(gallery, new FrameLayout.LayoutParams(sideSize, sideSize,
+        modeAction = CaptureUi.control(this, "", view -> runModeAction());
+        modeAction.setPadding(0, 0, 0, 0);
+        modeAction.setTextSize(23);
+        controls.addView(modeAction, new FrameLayout.LayoutParams(sideSize, sideSize,
                 Gravity.START | Gravity.CENTER_VERTICAL));
-        controls.addView(switchLens, new FrameLayout.LayoutParams(sideSize, sideSize,
+        moreButton.setPadding(0, 0, 0, 0);
+        controls.addView(moreButton, new FrameLayout.LayoutParams(sideSize, sideSize,
                 Gravity.END | Gravity.CENTER_VERTICAL));
         shutter = CaptureUi.control(this, "", view -> capture());
         shutter.setPadding(0, 0, 0, 0);
@@ -334,7 +344,21 @@ public final class CameraActivity extends ComponentActivity {
         status.setMinHeight(dp(38));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         dock.addView(status, new LinearLayout.LayoutParams(-1, -2));
-        modeScroll = new HorizontalScrollView(this);
+        modeScroll = new HorizontalScrollView(this) {
+            @Override public void fling(int velocityX) {
+                // Settle on a mode when the finger is released.
+            }
+
+            @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+                boolean handled = super.onTouchEvent(event);
+                if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                    settleMode();
+                } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL) {
+                    centerMode();
+                }
+                return handled;
+            }
+        };
         modeScroll.setHorizontalScrollBarEnabled(false);
         modeScroll.setFillViewport(true);
         LinearLayout modes = new LinearLayout(this);
@@ -348,7 +372,26 @@ public final class CameraActivity extends ComponentActivity {
             modeButtons.put(option, button);
             modes.addView(button);
         }
-        shell.addView(modeScroll, new LinearLayout.LayoutParams(-1, -2));
+        modeScroll.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r - l != oldR - oldL) {
+                modes.setPadding(Math.max(dp(8), (modeScroll.getWidth() - modeButtons.get(Mode.PORTRAIT).getWidth()) / 2),
+                        dp(3), Math.max(dp(8), (modeScroll.getWidth() - modeButtons.get(Mode.PANORAMA).getWidth()) / 2),
+                        dp(3));
+                centerMode();
+            }
+        });
+        modes.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r - l != oldR - oldL) centerMode();
+        });
+        LinearLayout modeDock = new LinearLayout(this);
+        modeDock.setGravity(Gravity.CENTER_VERTICAL);
+        modeDock.addView(gallery, new LinearLayout.LayoutParams(sideSize, sideSize));
+        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(0, -2, 1);
+        strip.setMarginStart(dp(8));
+        strip.setMarginEnd(dp(8));
+        modeDock.addView(modeScroll, strip);
+        modeDock.addView(switchLens, new LinearLayout.LayoutParams(sideSize, sideSize));
+        shell.addView(modeDock, new LinearLayout.LayoutParams(-1, -2));
         setContentView(shell);
         updateControls();
     }
@@ -366,11 +409,10 @@ public final class CameraActivity extends ComponentActivity {
         }
         if (centeredMode != captureMode) {
             centeredMode = captureMode;
-            TextView current = modeButtons.get(captureMode);
-            modeScroll.post(() -> modeScroll.smoothScrollTo(
-                    current.getLeft() + (current.getWidth() - modeScroll.getWidth()) / 2, 0));
+            centerMode();
         }
         updateIndicators();
+        updateModeAction(canChange);
         proButton.setVisibility(captureMode == Mode.PRO ? View.VISIBLE : View.GONE);
         proButton.setEnabled(canChange && camera != null);
         liveButton.setVisibility(captureMode == Mode.PHOTO ? View.VISIBLE : View.GONE);
@@ -398,6 +440,99 @@ public final class CameraActivity extends ComponentActivity {
         shutter.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
                 CaptureUi.rounded(this, 0xff172023, 0xffc5e0da, 64), core}));
         shutter.setAlpha(shutter.isEnabled() ? 1f : 0.43f);
+    }
+
+    private void centerMode() {
+        modeScroll.post(() -> {
+            TextView current = modeButtons.get(captureMode);
+            modeScroll.smoothScrollTo(current.getLeft() + (current.getWidth() - modeScroll.getWidth()) / 2, 0);
+        });
+    }
+
+    private void settleMode() {
+        int center = modeScroll.getScrollX() + modeScroll.getWidth() / 2;
+        Mode closest = captureMode;
+        int distance = Integer.MAX_VALUE;
+        for (var entry : modeButtons.entrySet()) {
+            TextView button = entry.getValue();
+            int difference = Math.abs(button.getLeft() + button.getWidth() / 2 - center);
+            if (difference < distance) {
+                closest = entry.getKey();
+                distance = difference;
+            }
+        }
+        if (closest != captureMode && modeButtons.get(closest).isEnabled()) selectMode(closest);
+        else centerMode();
+    }
+
+    private void updateModeAction(boolean canChange) {
+        boolean level = CameraSettingsActivity.preferences(this).getBoolean(CameraSettingsActivity.LEVEL, false);
+        modeAction.setVisibility(captureMode == Mode.PANORAMA ? View.INVISIBLE : View.VISIBLE);
+        modeAction.setEnabled(isVideoMode() ? recording != null && !busy && !pausePending : canChange);
+        modeAction.setText(switch (captureMode) {
+            case PORTRAIT -> "ƒ";
+            case VIDEO -> recordingPaused ? "▶" : "Ⅱ";
+            default -> "⊖";
+        });
+        modeAction.setContentDescription(switch (captureMode) {
+            case PORTRAIT -> "Profundidad de desenfoque";
+            case VIDEO -> recordingPaused ? "Reanudar grabación" : "Pausar grabación";
+            default -> level ? "Desactivar nivelador" : "Activar nivelador";
+        });
+        boolean highlighted = recordingPaused || ((captureMode == Mode.PHOTO || captureMode == Mode.PRO) && level);
+        modeAction.setTextColor(highlighted ? CaptureUi.MINT : CaptureUi.TEXT);
+        modeAction.setBackground(CaptureUi.rounded(this, 0xff233036,
+                highlighted ? CaptureUi.MINT : 0xff526363, 28));
+        modeAction.setAlpha(modeAction.isEnabled() ? 1f : 0.45f);
+    }
+
+    private void runModeAction() {
+        switch (captureMode) {
+            case PHOTO, PRO -> {
+                var prefs = CameraSettingsActivity.preferences(this);
+                prefs.edit().putBoolean(CameraSettingsActivity.LEVEL,
+                        !prefs.getBoolean(CameraSettingsActivity.LEVEL, false)).apply();
+                configureGuides();
+                updateControls();
+            }
+            case VIDEO -> {
+                if (recording == null || pausePending) return;
+                pausePending = true;
+                if (recordingPaused) recording.resume();
+                else recording.pause();
+                updateControls();
+            }
+            case PORTRAIT -> showPortraitDepth();
+            case PANORAMA -> { }
+        }
+    }
+
+    private void showPortraitDepth() {
+        var control = portraitControl();
+        var dialog = new android.app.AlertDialog.Builder(this).setTitle("Profundidad de retrato");
+        if (control == null) {
+            dialog.setMessage(portraitActive ? "Este lente aplica un desenfoque fijo."
+                    : "Este lente no admite desenfoque de retrato.")
+                    .setPositiveButton("Cerrar", null).show();
+            return;
+        }
+        android.widget.SeekBar strength = new android.widget.SeekBar(this);
+        strength.setContentDescription("Intensidad del desenfoque");
+        strength.setMax(100);
+        strength.setProgress(portraitStrength);
+        dialog.setMessage("Ajusta la intensidad del desenfoque de fondo.").setView(strength)
+                .setNegativeButton("Cancelar", null).setPositiveButton("Aplicar", (view, which) -> {
+                    portraitStrength = strength.getProgress();
+                    control.setExtensionStrength(portraitStrength);
+                }).show();
+    }
+
+    private androidx.camera.extensions.CameraExtensionsControl portraitControl() {
+        if (!portraitActive || camera == null || extensions == null
+                || !extensions.getCameraExtensionsInfo(camera.getCameraInfo()).isExtensionStrengthAvailable()) {
+            return null;
+        }
+        return extensions.getCameraExtensionsControl(camera.getCameraControl());
     }
 
     private void updateIndicators() {
@@ -489,7 +624,7 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void focusAt(float x, float y) {
-        if (camera == null || opening) return;
+        if (camera == null || opening || (front && CameraHardware.isMotoG05())) return;
         var point = viewfinder.getMeteringPointFactory().createPoint(x, y);
         var focus = new FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF);
         if (captureMode == Mode.PRO && pro.locksFocus()) focus.disableAutoCancel();
@@ -626,7 +761,7 @@ public final class CameraActivity extends ComponentActivity {
         var supported = videoCapabilities.getSupportedQualities(DynamicRange.SDR);
         videoHdrAvailable = videoCapabilities.getSupportedDynamicRanges().contains(DynamicRange.HLG_10_BIT);
         qualities.clear();
-        if (supported.contains(Quality.UHD)) qualities.put("4K", Quality.UHD);
+        if (!CameraHardware.isMotoG05() && supported.contains(Quality.UHD)) qualities.put("4K", Quality.UHD);
         if (supported.contains(Quality.FHD)) qualities.put("1080p", Quality.FHD);
         if (supported.contains(Quality.HD)) qualities.put("720p", Quality.HD);
         if (supported.contains(Quality.SD)) qualities.put("480p", Quality.SD);
@@ -671,13 +806,30 @@ public final class CameraActivity extends ComponentActivity {
             Quality quality = qualities.get(prefs.getString(CameraSettingsActivity.QUALITY, AUTO_QUALITY));
             DynamicRange range = videoHdrActive ? DynamicRange.HLG_10_BIT : DynamicRange.SDR;
             if (quality != null && !videoCapabilities.isQualitySupported(quality, range)) quality = null;
+            if (quality == null && CameraHardware.isMotoG05()) {
+                for (Quality candidate : new Quality[]{Quality.FHD, Quality.HD, Quality.SD}) {
+                    if (videoCapabilities.isQualitySupported(candidate, range)) {
+                        quality = candidate;
+                        break;
+                    }
+                }
+            }
             if (quality != null) recorder.setQualitySelector(QualitySelector.from(quality));
-            VideoCapture<Recorder> capture = new VideoCapture.Builder<>(recorder.build())
-                    .setTargetRotation(rotation).setDynamicRange(range).build();
+            var captureBuilder = new VideoCapture.Builder<>(recorder.build())
+                    .setTargetRotation(rotation).setDynamicRange(range);
+            var thirtyFps = new android.util.Range<>(30, 30);
+            if (CameraHardware.isMotoG05() && cameraInfo.getSupportedFrameRateRanges().contains(thirtyFps)) {
+                captureBuilder.setTargetFrameRate(thirtyFps);
+            }
+            VideoCapture<Recorder> capture = captureBuilder.build();
             camera = provider.bindToLifecycle(this, lens, cases.addUseCase(capture).build());
             String videoRange = videoHdrActive ? "HDR HLG" : "SDR";
-            String videoQuality = quality == null ? "calidad automática"
-                    : prefs.getString(CameraSettingsActivity.QUALITY, AUTO_QUALITY);
+            String videoQuality = "calidad automática";
+            if (quality != null) {
+                for (var choice : qualities.entrySet()) {
+                    if (choice.getValue().equals(quality)) videoQuality = choice.getKey();
+                }
+            }
             status.setText(videoRange + " · " + videoQuality);
             videoCapture = capture;
         } else {
@@ -686,6 +838,8 @@ public final class CameraActivity extends ComponentActivity {
                     .setTargetRotation(rotation).build();
             bindPhoto(lens, cases, capture, rotation, live);
             if (captureMode == Mode.PRO) pro.apply(camera);
+            var depth = portraitControl();
+            if (depth != null) depth.setExtensionStrength(portraitStrength);
             if (captureMode == Mode.PANORAMA) status.setText("Panorámica · toma la primera de tres fotos");
             else if (captureMode == Mode.PORTRAIT) status.setText(portraitActive
                     ? "Retrato · desenfoque de fondo activo" : "Este lente no ofrece desenfoque de retrato");
@@ -1022,8 +1176,15 @@ public final class CameraActivity extends ComponentActivity {
                 prepared = prepared.withAudioEnabled();
             }
             recording = prepared.start(ContextCompat.getMainExecutor(this), event -> {
-                if (event instanceof VideoRecordEvent.Finalize result) {
+                if (event instanceof VideoRecordEvent.Pause || event instanceof VideoRecordEvent.Resume) {
+                    recordingPaused = event instanceof VideoRecordEvent.Pause;
+                    pausePending = false;
+                    if (!busy) status.setText(recordingPaused ? "Grabación pausada" : "Grabando…");
+                    updateControls();
+                } else if (event instanceof VideoRecordEvent.Finalize result) {
                     recording = null;
+                    recordingPaused = false;
+                    pausePending = false;
                     if (videoEffectFailed) {
                         target.delete();
                         finishCapture(getString(R.string.video_effect_error));

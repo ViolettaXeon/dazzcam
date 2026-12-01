@@ -31,7 +31,7 @@ final class ProControls {
     private boolean lockFocus;
     float contrast;
 
-    void show(Context context, Camera camera, Runnable apply) {
+    void show(Context context, Camera camera, boolean fixedFocus, Runnable apply) {
         var info = Camera2CameraInfo.from(camera.getCameraInfo());
         var isoRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
         var time = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
@@ -91,9 +91,13 @@ final class ProControls {
         wb.setSelection(Math.max(0, values.indexOf(whiteBalance)));
         fields.addView(wb);
         CheckBox focus = new CheckBox(context);
-        focus.setText("Bloquear enfoque automático después de tocar el visor");
+        Float minimumFocus = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+        boolean canFocus = !fixedFocus && (minimumFocus == null || minimumFocus > 0f);
+        focus.setText(canFocus ? "Bloquear enfoque automático después de tocar el visor"
+                : "Este lente tiene enfoque fijo");
+        focus.setEnabled(canFocus);
         focus.setTextColor(CaptureUi.TEXT);
-        focus.setChecked(lockFocus);
+        focus.setChecked(canFocus && lockFocus);
         fields.addView(focus);
 
         SeekBar isoSlider = isoControl;
