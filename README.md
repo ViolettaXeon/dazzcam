@@ -9,7 +9,7 @@ Cámara Android con controles translúcidos, filtros de foto y una biblioteca pr
 ## Abrir en Android Studio
 
 1. Clona el repositorio y abre su carpeta raíz en Android Studio.
-2. Instala Android SDK Platform 35 desde **Tools → SDK Manager** y usa JDK 17 o 21 para Gradle.
+2. Instala Android SDK Platform 36 desde **Tools → SDK Manager** y usa JDK 17 o 21 para Gradle.
 3. Sincroniza el proyecto y ejecuta el módulo `app` en un teléfono con Android 10 o posterior.
 
 También puedes verificar la compilación con `./gradlew :app:assembleDebug` o `gradlew.bat :app:assembleDebug` en Windows.
