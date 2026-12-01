@@ -6,6 +6,15 @@ Cámara Android con controles translúcidos, filtros de foto y una biblioteca pr
 - **Video.** Cambia a Video y pulsa el disparador para empezar o detener la grabación. Puedes elegir Original, VHS, 8 mm, Slide P, V FunS o V Classic desde **Filtros**. La app graba con audio si le concedes acceso al micrófono. Si lo deniegas, guarda video silencioso.
 - **Biblioteca.** Abre una foto o un video para verlo. Pulsa **Exportar a la galería** para guardar una copia en `Pictures/Fotograma` o `Movies/Fotograma`. Las capturas privadas se eliminan al desinstalar la app o borrar sus datos.
 
+## Controles de cámara
+
+- **Configuración.** Abre **Controles → Configuración** para elegir la proporción de foto, la calidad de video, las guías, el nivelador y la ubicación aproximada. Las opciones de video dependen del lente.
+- **Pro.** Ajusta ISO y obturación si el sensor lo permite, compensación EV en exposición automática, contraste y balance de blancos. Toca el visor para enfocar. En Pro puedes mantener bloqueado ese enfoque.
+- **Retrato y HDR.** El desenfoque de retrato y la captura HDR de foto dependen de las extensiones del dispositivo. La foto HDR se revela como JPEG. El video usa HLG de 10 bits con el filtro Original cuando el lente y el codificador lo permiten.
+- **Foto Live.** Después de tocar el disparador, Fotograma graba un clip silencioso de unos tres segundos y toma la foto durante el clip. Puedes reproducirlo desde la foto en Biblioteca y exportar el JPEG y el MP4 por separado. Live y HDR de foto son modos de captura alternativos.
+- **Panorámica.** Toma tres fotos de izquierda a derecha y deja aproximadamente un tercio de solape entre tomas. Fotograma alinea y une las tres imágenes.
+- **Metadatos.** En la biblioteca, pulsa **Metadatos** para ver el filtro y HDR aplicados, los datos EXIF disponibles y la ubicación, si se autorizó y se obtuvo. Fotograma conserva ISO y exposición de la foto cuando los proporciona la cámara.
+
 ## Abrir en Android Studio
 
 1. Clona el repositorio y abre su carpeta raíz en Android Studio.

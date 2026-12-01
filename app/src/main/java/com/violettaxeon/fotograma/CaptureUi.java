@@ -54,6 +54,16 @@ final class CaptureUi {
         return label;
     }
 
+    static GradientDrawable liquidGlass(Context context, boolean active, boolean panel) {
+        int[] colors = panel ? new int[]{0xb03a5257, 0x9a151e26, 0xc517272b}
+                : active ? new int[]{0xe2c7f9e9, 0xba78d6bf, 0xe2b7f4df}
+                : new int[]{0xc275949a, 0x94222c37, 0xc6324e56};
+        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
+        glass.setCornerRadius(dp(context, panel ? 25 : 22));
+        glass.setStroke(dp(context, 1), active ? 0xffd3fff3 : 0x9bc9e8e5);
+        return glass;
+    }
+
     static TextView control(Context context, CharSequence text, View.OnClickListener action) {
         TextView button = label(context, text, 13, TEXT);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);

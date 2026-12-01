@@ -38,12 +38,18 @@ final class PrivateLibrary {
 
     File[] list() {
         File[] files = directory.listFiles(file -> file.isFile()
-                && (file.getName().endsWith(".jpg") || isVideo(file)));
+                && (file.getName().endsWith(".jpg")
+                || (isVideo(file) && !file.getName().endsWith(".live.mp4"))));
         if (files == null) {
             return new File[0];
         }
         Arrays.sort(files, Comparator.comparing(File::getName).reversed());
         return files;
+    }
+
+    static File liveCompanion(File photo) {
+        return new File(photo.getParentFile(), photo.getName().replaceFirst(
+                "\\.jpg(\\.pending)?$", ".live.mp4$1"));
     }
 
     static boolean isVideo(File file) {

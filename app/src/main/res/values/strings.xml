@@ -15,9 +15,9 @@
     <string name="video_effect_error">No se pudo aplicar el filtro de video. Elige otro filtro.</string>
     <string name="welcome_title">Te damos la bienvenida a Fotograma</string>
     <string name="welcome_camera_title">Cámara</string>
-    <string name="welcome_camera_body">Elige Foto o Video y toca el disparador. En Video, vuelve a tocarlo para detener la grabación. Concede permiso de micrófono si quieres grabar sonido.</string>
+    <string name="welcome_camera_body">Cambia de modo en la barra inferior y toca el disparador para tomar una foto o grabar. En Video, vuelve a tocarlo para detener la grabación. Concede permiso de micrófono si quieres grabar sonido.</string>
     <string name="welcome_filters_title">Efectos</string>
-    <string name="welcome_filters_body">Abre Filtros y toca un estilo. En Foto se aplica al disparar. En Video lo ves en el visor y queda en la grabación.</string>
+    <string name="welcome_filters_body">Abre Controles, elige Filtros y toca un estilo. En Foto se aplica al disparar. En Video lo ves en el visor y queda en la grabación.</string>
     <string name="welcome_library_title">Biblioteca privada</string>
     <string name="welcome_library_body">Tus capturas se guardan dentro de Fotograma. Abre Biblioteca para verlas y toca Exportar a la galería si quieres guardar una copia en el teléfono.</string>
     <string name="welcome_open_camera">Abrir cámara</string>

@@ -16,12 +16,13 @@ import java.io.OutputStream;
 import java.util.Random;
 
 final class FilmPhoto {
-    private static final int MAX_EDGE = 2400;
+    static final int MAX_EDGE = 2400;
 
     private FilmPhoto() {}
 
-    static void develop(File source, File destination, CaptureFilter filter) throws IOException {
-        Bitmap photo = readUpright(source);
+    static void develop(File source, File destination, CaptureFilter filter,
+                        float contrast, int maxEdge) throws IOException {
+        Bitmap photo = readUpright(source, maxEdge);
         try {
             Random random = new Random();
             switch (filter) {
@@ -45,6 +46,7 @@ final class FilmPhoto {
                 case CPM35 -> applyVintage(photo, new VintageLook(0.09f, 0.026f, 0.88f,
                         0.98f, 1.03f, 1.04f, 0.073f, 0.13f, 0f), random);
             }
+            if (contrast != 0f) applyContrast(photo, contrast);
             try (OutputStream output = new FileOutputStream(destination)) {
                 if (!photo.compress(Bitmap.CompressFormat.JPEG, 94, output)) {
                     throw new IOException("JPEG encoding failed");
@@ -55,7 +57,7 @@ final class FilmPhoto {
         }
     }
 
-    private static Bitmap readUpright(File source) throws IOException {
+    private static Bitmap readUpright(File source, int maxEdge) throws IOException {
         String path = source.getAbsolutePath();
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
@@ -67,7 +69,7 @@ final class FilmPhoto {
         options.inJustDecodeBounds = false;
         options.inMutable = true;
         options.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        options.inSampleSize = Integer.highestOneBit(Math.max(1, edge / MAX_EDGE));
+        options.inSampleSize = Integer.highestOneBit(Math.max(1, edge / maxEdge));
 
         ExifInterface exif = new ExifInterface(path);
         Bitmap sourceBitmap = BitmapFactory.decodeFile(path, options);
@@ -81,8 +83,8 @@ final class FilmPhoto {
         }
         transform.postRotate(exif.getRotationDegrees());
         int decodedEdge = Math.max(sourceBitmap.getWidth(), sourceBitmap.getHeight());
-        if (decodedEdge > MAX_EDGE) {
-            float scale = MAX_EDGE / (float) decodedEdge;
+        if (decodedEdge > maxEdge) {
+            float scale = maxEdge / (float) decodedEdge;
             transform.postScale(scale, scale);
         }
         Bitmap upright = Bitmap.createBitmap(sourceBitmap, 0, 0, sourceBitmap.getWidth(),
@@ -241,6 +243,24 @@ final class FilmPhoto {
     private static float luminance(int pixel) {
         return ((pixel >>> 16 & 255) * 0.2126f + (pixel >>> 8 & 255) * 0.7152f
                 + (pixel & 255) * 0.0722f) / 255f;
+    }
+
+    private static void applyContrast(Bitmap image, float contrast) {
+        int width = image.getWidth();
+        int[] row = new int[width];
+        float gain = 1f + contrast * 0.45f;
+        for (int y = 0; y < image.getHeight(); y++) {
+            image.getPixels(row, 0, width, 0, y, width, 1);
+            for (int x = 0; x < width; x++) {
+                int pixel = row[x];
+                float offset = (luminance(pixel) - 0.5f) * (gain - 1f);
+                int r = channel((pixel >>> 16 & 255) / 255f + offset);
+                int g = channel((pixel >>> 8 & 255) / 255f + offset);
+                int b = channel((pixel & 255) / 255f + offset);
+                row[x] = 0xff000000 | (r << 16) | (g << 8) | b;
+            }
+            image.setPixels(row, 0, width, 0, y, width, 1);
+        }
     }
 
     private static float tone(float value) {

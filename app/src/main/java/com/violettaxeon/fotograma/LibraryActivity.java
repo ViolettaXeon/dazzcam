@@ -63,9 +63,13 @@ public final class LibraryActivity extends ComponentActivity {
         String name = state == null ? null : state.getString("selection");
         if (name != null) {
             for (File file : library.list()) {
-                if (name.equals(file.getName())) {
+                File restored = file;
+                if (!name.equals(restored.getName()) && !PrivateLibrary.isVideo(file)) {
+                    restored = PrivateLibrary.liveCompanion(file);
+                }
+                if (name.equals(restored.getName()) && restored.isFile()) {
                     videoPosition = state.getInt("video_position");
-                    showItem(file);
+                    showItem(restored);
                     return;
                 }
             }
@@ -118,9 +122,12 @@ public final class LibraryActivity extends ComponentActivity {
     }
 
     private void showItem(File file) {
+        releasePlayer();
         selected = file;
         boolean video = PrivateLibrary.isVideo(file);
-        LinearLayout screen = screen(video ? "Video" : "Foto", "Biblioteca");
+        File companion = video ? null : PrivateLibrary.liveCompanion(file);
+        boolean live = companion != null && companion.isFile();
+        LinearLayout screen = screen(video ? "Video" : live ? "Foto Live" : "Foto", "Biblioteca");
         FrameLayout preview = new FrameLayout(this);
         preview.setBackgroundColor(Color.BLACK);
         LinearLayout.LayoutParams previewLayout = new LinearLayout.LayoutParams(-1, 0, 1);
@@ -147,10 +154,40 @@ public final class LibraryActivity extends ComponentActivity {
             });
         }
 
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        if (live) {
+            actions.addView(CaptureUi.control(this, "Ver clip Live", view -> {
+                videoPosition = 0;
+                showItem(companion);
+                player.start();
+            }));
+        }
+        actions.addView(CaptureUi.control(this, "Metadatos", view -> showMetadata(file)));
+        screen.addView(actions, new LinearLayout.LayoutParams(-1, -2));
         exportButton = CaptureUi.control(this, "", view -> exportFile(file));
         updateExportButton();
         screen.addView(exportButton, new LinearLayout.LayoutParams(-1, -2));
         setContentView(screen);
+    }
+
+    private void showMetadata(File file) {
+        images.execute(() -> {
+            String text;
+            try {
+                text = CaptureMetadata.describe(file);
+            } catch (IOException | RuntimeException error) {
+                Log.w(TAG, "Metadata could not be read", error);
+                text = "No se pudieron leer los metadatos";
+            }
+            String result = text;
+            runOnUiThread(() -> {
+                if (!isDestroyed() && file.equals(selected)) {
+                    new android.app.AlertDialog.Builder(this).setTitle("Metadatos")
+                            .setMessage(result).setPositiveButton("Cerrar", null).show();
+                }
+            });
+        });
     }
 
     private void configurePlayer(File file) {
