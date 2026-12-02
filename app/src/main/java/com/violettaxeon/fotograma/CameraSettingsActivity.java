@@ -140,10 +140,11 @@ public final class CameraSettingsActivity extends ComponentActivity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(0, dp(2), 0, dp(10));
-        var back = CaptureUi.control(this, "‹", view -> finish());
+        var back = CaptureUi.control(this, "", view -> finish());
         back.setContentDescription(getString(R.string.camera_options_back));
         back.setPadding(0, 0, 0, 0);
-        back.setTextSize(27);
+        back.setBackground(CameraShortcutArt.centeredIcon(back.getBackground(),
+                getDrawable(R.drawable.camera_back), dp(24)));
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         TextView title = CaptureUi.label(this, "Configuración", 23, CaptureUi.text(this));

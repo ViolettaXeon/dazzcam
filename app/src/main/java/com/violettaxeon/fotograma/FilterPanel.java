@@ -36,10 +36,11 @@ final class FilterPanel extends LinearLayout {
 
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        var previous = CaptureUi.control(context, "‹", view -> back.run());
+        var previous = CaptureUi.control(context, "", view -> back.run());
         previous.setContentDescription(context.getString(R.string.camera_options_back));
-        previous.setTextSize(24);
         previous.setPadding(0, 0, 0, 0);
+        previous.setBackground(CameraShortcutArt.centeredIcon(previous.getBackground(),
+                context.getDrawable(R.drawable.camera_back), dp(24)));
         header.addView(previous, new LayoutParams(dp(48), dp(48)));
         var title = CaptureUi.label(context, context.getString(R.string.filter_title), 18, CaptureUi.text(context));
         title.setGravity(Gravity.START);

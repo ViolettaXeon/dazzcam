@@ -104,6 +104,7 @@ public final class CameraActivity extends ComponentActivity {
     private TextView nightButton, gridButton, levelButton, formatButton;
     private static final String NIGHT = "night_mode";
     private static final String PHOTO_SIZE = "quick_photo_size";
+    private static final int[] PHOTO_EDGES = {1200, 1800, FilmPhoto.MAX_EDGE};
     private boolean nightActive;
     private boolean hardwareNight;
     private boolean flashAvailable;
@@ -132,7 +133,6 @@ public final class CameraActivity extends ComponentActivity {
     private CameraOptionPanel optionPanel;
     private FilterPanel filterPanel;
     private boolean optionsFromControls;
-    private boolean choosingSizeFromFormat;
     private LiquidGlassBackdrop glassBackdrop;
     private Camera camera;
     private Location recentLocation;
@@ -368,7 +368,7 @@ public final class CameraActivity extends ComponentActivity {
         gallery = CaptureUi.control(this, "▧", view ->
                 startActivity(new Intent(this, LibraryActivity.class)));
         gallery.setContentDescription("Biblioteca privada");
-        switchLens = CaptureUi.control(this, "⟳", view -> {
+        switchLens = CaptureUi.control(this, "", view -> {
             front = !front;
             openCamera();
         });
@@ -378,6 +378,8 @@ public final class CameraActivity extends ComponentActivity {
             side.setTextSize(22);
             side.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this), CaptureUi.outline(this), 24));
         }
+        switchLens.setBackground(CameraShortcutArt.centeredIcon(switchLens.getBackground(),
+                getDrawable(R.drawable.camera_switch_lens), dp(27)));
         int sideSize = dp(46);
         modeAction = CaptureUi.control(this, "", view -> runModeAction());
         modeAction.setPadding(0, 0, 0, 0);
@@ -774,10 +776,7 @@ public final class CameraActivity extends ComponentActivity {
 
     private void openOptionPanel() {
         closeProScale();
-        if (optionPanel.getVisibility() == View.VISIBLE) {
-            choosingSizeFromFormat = false;
-            return;
-        }
+        if (optionPanel.getVisibility() == View.VISIBLE) return;
         boolean fromControls = quickPanel.getVisibility() == View.VISIBLE;
         hideQuickPanel();
         focusExposure.hide();
@@ -788,10 +787,6 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void backFromControls() {
-        if (choosingSizeFromFormat && !opening) {
-            chooseFormat();
-            return;
-        }
         boolean backToGrid = optionsFromControls && !opening;
         hideQuickPanel();
         if (backToGrid) showQuickPanel();
@@ -851,7 +846,7 @@ public final class CameraActivity extends ComponentActivity {
         } else if (captureMode == Mode.PANORAMA) {
             detail = "";
         } else {
-            detail = prefs.getInt(PHOTO_SIZE, FilmPhoto.MAX_EDGE) + " px";
+            detail = photoResolutionLabel(PHOTO_EDGES[photoSizeIndex(prefs)], photoShortRatio(prefs));
         }
         if (detail.isEmpty()) {
             topFormat.setText(format);
@@ -1145,37 +1140,63 @@ public final class CameraActivity extends ComponentActivity {
                 refreshCamera();
             });
         } else {
-            String jpeg = "JPEG · " + prefs.getInt(PHOTO_SIZE, FilmPhoto.MAX_EDGE) + " px";
-            showOptions("Formato de imagen", List.of(
-                            new CameraOptionPanel.Option(jpeg, "JPEG", 0),
-                            new CameraOptionPanel.Option("HEIF", "HEIF", 0, false),
-                            new CameraOptionPanel.Option("RAW", "RAW", 0, false)),
-                    () -> 0, value -> {});
-            optionPanel.useFormatStrip();
-            optionPanel.setHint(getString(R.string.camera_jpeg_size_hint));
-            optionPanel.setOptionLongClick(0, () -> {
-                if (openPhotoSize()) choosingSizeFromFormat = true;
-            });
+            openPhotoSize();
         }
     }
 
     private boolean openPhotoSize() {
         if (isVideoMode() || captureMode == Mode.PANORAMA || opening || busy) return false;
         var prefs = CameraSettingsActivity.preferences(this);
-        int[] sizes = {1200, 1800, FilmPhoto.MAX_EDGE};
-        showOptions("Largo máximo de foto JPEG", List.of(
-                        new CameraOptionPanel.Option("1200 px", 0),
-                        new CameraOptionPanel.Option("1800 px", 0),
-                        new CameraOptionPanel.Option("2400 px", 0)),
-                () -> switch (prefs.getInt(PHOTO_SIZE, FilmPhoto.MAX_EDGE)) {
-                    case 1200 -> 0;
-                    case 1800 -> 1;
-                    default -> 2;
-                }, value -> {
-                    prefs.edit().putInt(PHOTO_SIZE, sizes[value]).apply();
+        double ratio = photoShortRatio(prefs);
+        showOptions("Formato y resolución", List.of(
+                        photoSizeOption(PHOTO_EDGES[0], ratio, R.drawable.glyph_resolution_1200,
+                                R.drawable.glyph_resolution_1200_on),
+                        photoSizeOption(PHOTO_EDGES[1], ratio, R.drawable.glyph_resolution_1800,
+                                R.drawable.glyph_resolution_1800_on),
+                        photoSizeOption(PHOTO_EDGES[2], ratio, R.drawable.glyph_resolution_2400,
+                                R.drawable.glyph_resolution_2400_on)),
+                () -> photoSizeIndex(prefs), value -> {
+                    prefs.edit().putInt(PHOTO_SIZE, PHOTO_EDGES[value]).apply();
                     updateControls();
                 });
+        optionPanel.showPhotoFormats();
+        optionPanel.setHint(ratio > 0
+                ? "MP aproximados para la proporción actual. Los píxeles indican el límite del lado largo."
+                : "El lado largo se limita a los píxeles indicados. Los MP dependen del encuadre.");
         return true;
+    }
+
+    private static int photoSizeIndex(android.content.SharedPreferences prefs) {
+        int index = java.util.Arrays.binarySearch(PHOTO_EDGES, prefs.getInt(PHOTO_SIZE, FilmPhoto.MAX_EDGE));
+        return index >= 0 ? index : PHOTO_EDGES.length - 1;
+    }
+
+    private double photoShortRatio(android.content.SharedPreferences prefs) {
+        Rational aspect = photoAspect(prefs.getInt(CameraSettingsActivity.ASPECT, 0));
+        if (aspect != null) {
+            return Math.min(aspect.doubleValue(), 1 / aspect.doubleValue());
+        }
+        var resolution = imageCapture == null ? null : imageCapture.getResolutionInfo();
+        if (resolution == null) return 0;
+        var crop = resolution.getCropRect();
+        int shortEdge = Math.min(crop.width(), crop.height());
+        int longEdge = Math.max(crop.width(), crop.height());
+        return longEdge > 0 ? shortEdge / (double) longEdge : 0;
+    }
+
+    private static CameraOptionPanel.Option photoSizeOption(int edge, double ratio, int glyph, int selectedGlyph) {
+        String size = "Hasta " + edge + " px";
+        String resolution = ratio > 0 ? photoResolutionLabel(edge, ratio) : "";
+        return new CameraOptionPanel.Option(
+                resolution.isEmpty() ? size : size + " · " + resolution + " aprox.",
+                resolution, glyph, selectedGlyph, true);
+    }
+
+    private static String photoResolutionLabel(int edge, double ratio) {
+        if (ratio <= 0) return edge + " px";
+        var formatter = java.text.NumberFormat.getNumberInstance();
+        formatter.setMaximumFractionDigits(2);
+        return formatter.format(edge * Math.round(edge * ratio) / 1_000_000.0) + " MP";
     }
 
     private void chooseExposure() {
@@ -1374,7 +1395,6 @@ public final class CameraActivity extends ComponentActivity {
         filterPanel.setVisibility(View.GONE);
         modeDock.setVisibility(View.VISIBLE);
         optionsFromControls = false;
-        choosingSizeFromFormat = false;
         setControlsOpen(false);
     }
 
@@ -1886,7 +1906,7 @@ public final class CameraActivity extends ComponentActivity {
         PhotoColor photoColor = mode == Mode.PRO ? pro.photoColor : PhotoColor.NEUTRAL;
         boolean enhanceNight = mode == Mode.PHOTO && nightActive && !hardwareNight;
         int backgroundBlur = mode == Mode.PORTRAIT && !hardwarePortrait ? portraitStrength : 0;
-        int maxEdge = CameraSettingsActivity.preferences(this).getInt(PHOTO_SIZE, FilmPhoto.MAX_EDGE);
+        int maxEdge = PHOTO_EDGES[photoSizeIndex(CameraSettingsActivity.preferences(this))];
         CaptureMetadata metadata = new CaptureMetadata(selected.label, hdrActive, captureLocation());
         busy = true;
         if (shot == null) status.setText(R.string.processing);

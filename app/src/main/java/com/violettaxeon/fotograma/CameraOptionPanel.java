@@ -26,9 +26,9 @@ import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
 
 final class CameraOptionPanel extends LinearLayout {
-    record Option(String value, String label, int glyph, boolean available) {
+    record Option(String value, String label, int glyph, int selectedGlyph, boolean available) {
         Option(String value, String label, int glyph) {
-            this(value, label, glyph, true);
+            this(value, label, glyph, glyph, true);
         }
 
         Option(String label, int glyph) {
@@ -40,6 +40,7 @@ final class CameraOptionPanel extends LinearLayout {
     private final TextView value;
     private final HorizontalScrollView scroll;
     private final LinearLayout options;
+    private final LinearLayout formatRow;
     private final SeekBar scale;
     private final LinearLayout scaleMarks;
     private final LinearLayout scaleActions;
@@ -47,7 +48,6 @@ final class CameraOptionPanel extends LinearLayout {
     private List<Option> choices;
     private IntSupplier selection;
     private IntFunction<String> scaleValue;
-    private boolean formatStrip;
     private boolean dragging;
     private int selected;
 
@@ -68,7 +68,7 @@ final class CameraOptionPanel extends LinearLayout {
         header.setGravity(Gravity.CENTER_VERTICAL);
         ImageButton returnButton = new ImageButton(context);
         returnButton.setContentDescription(compact ? "Cerrar ajuste" : context.getString(R.string.camera_options_back));
-        returnButton.setImageResource(compact ? R.drawable.camera_controls_close : R.drawable.camera_expand);
+        returnButton.setImageResource(compact ? R.drawable.camera_controls_close : R.drawable.camera_back);
         returnButton.setBackground(CaptureUi.liquidGlass(context, false, false));
         returnButton.setOnClickListener(view -> back.run());
         header.addView(returnButton, new LayoutParams(dp(48), dp(48)));
@@ -92,6 +92,12 @@ final class CameraOptionPanel extends LinearLayout {
         scaleActions = new LinearLayout(context);
         scaleActions.setVisibility(GONE);
         addView(scaleActions, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        formatRow = new LinearLayout(context);
+        formatRow.setVisibility(GONE);
+        var formatLayout = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        formatLayout.topMargin = dp(8);
+        addView(formatRow, formatLayout);
 
         scroll = new HorizontalScrollView(context);
         scroll.setHorizontalScrollBarEnabled(false);
@@ -123,7 +129,7 @@ final class CameraOptionPanel extends LinearLayout {
         Context context = getContext();
         this.choices = choices;
         this.selection = selection;
-        formatStrip = false;
+        formatRow.setVisibility(GONE);
         dragging = false;
         title.setText(name);
         scale.setVisibility(GONE);
@@ -146,12 +152,7 @@ final class CameraOptionPanel extends LinearLayout {
             button.setMaxLines(1);
             button.setPadding(dp(4), dp(7), dp(4), dp(7));
             button.setMinHeight(dp(58));
-            if (option.glyph() != 0) {
-                var icon = context.getDrawable(option.glyph());
-                icon.setBounds(0, 0, dp(26), dp(26));
-                button.setCompoundDrawablesRelative(null, icon, null, null);
-                button.setCompoundDrawablePadding(dp(3));
-            }
+            button.setCompoundDrawablePadding(dp(3));
             var buttonLayout = new LayoutParams(dp(60), LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) buttonLayout.setMarginStart(dp(6));
             options.addView(button, buttonLayout);
@@ -166,21 +167,23 @@ final class CameraOptionPanel extends LinearLayout {
         }
     }
 
-    void setOptionLongClick(int option, Runnable action) {
-        options.getChildAt(option).setOnLongClickListener(view -> {
-            action.run();
-            return true;
-        });
-    }
-
-    void useFormatStrip() {
-        formatStrip = true;
-        options.setBackground(CaptureUi.liquidGlass(getContext(), false, false));
-        options.setPadding(dp(4), dp(3), dp(4), dp(3));
-        for (int i = 0; i < options.getChildCount(); i++) {
-            ((TextView) options.getChildAt(i)).setMinHeight(dp(46));
+    void showPhotoFormats() {
+        Context context = getContext();
+        formatRow.removeAllViews();
+        for (String format : List.of("JPEG", "HEIF", "RAW")) {
+            boolean active = format.equals("JPEG");
+            TextView label = CaptureUi.label(context, format, 13, CaptureUi.text(context));
+            label.setSelected(active);
+            label.setEnabled(active);
+            label.setAlpha(active ? 1f : 0.50f);
+            label.setContentDescription(active ? format
+                    : context.getString(R.string.camera_option_unavailable, format));
+            label.setBackground(CaptureUi.liquidGlass(context, active, false));
+            var item = new LayoutParams(0, dp(40), 1f);
+            if (formatRow.getChildCount() > 0) item.setMarginStart(dp(6));
+            formatRow.addView(label, item);
         }
-        refresh(true);
+        formatRow.setVisibility(VISIBLE);
     }
 
     void setHint(String description) {
@@ -200,6 +203,7 @@ final class CameraOptionPanel extends LinearLayout {
         dragging = false;
         title.setText(name);
         scroll.setVisibility(GONE);
+        formatRow.setVisibility(GONE);
         scaleActions.setVisibility(GONE);
         scaleMarks.setVisibility(GONE);
         setHint(description);
@@ -285,11 +289,19 @@ final class CameraOptionPanel extends LinearLayout {
             button.setAlpha(available ? 1f : 0.55f);
             button.setSelected(active);
             button.setTextColor(active ? CaptureUi.accent(context) : CaptureUi.text(context));
-            int fill = active ? CaptureUi.selected(context) : formatStrip ? Color.TRANSPARENT : CaptureUi.raised(context);
+            var option = choices.get(i);
+            int resource = active ? option.selectedGlyph() : option.glyph();
+            if (resource != 0) {
+                var icon = context.getDrawable(resource);
+                boolean sizeGlyph = option.glyph() != option.selectedGlyph();
+                icon.setBounds(0, 0, dp(sizeGlyph ? 56 : 26), dp(sizeGlyph ? 18 : 26));
+                button.setCompoundDrawablesRelative(null, icon, null, null);
+            }
+            int fill = active ? CaptureUi.selected(context) : CaptureUi.raised(context);
             button.setBackground(new RippleDrawable(
                     android.content.res.ColorStateList.valueOf(CaptureUi.withAlpha(CaptureUi.accent(context), 0x4a)),
                     CaptureUi.rounded(context, fill, active ? CaptureUi.accent(context) : Color.TRANSPARENT,
-                            formatStrip ? 22 : 14), null));
+                            14), null));
         }
     }
 
