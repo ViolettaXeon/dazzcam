@@ -31,4 +31,5 @@ dependencies {
     implementation 'androidx.camera:camera-view:1.7.0'
     implementation 'androidx.camera:camera-video:1.7.0'
     implementation 'androidx.exifinterface:exifinterface:1.4.2'
+    implementation 'com.google.mlkit:segmentation-selfie:16.0.0-beta6'
 }

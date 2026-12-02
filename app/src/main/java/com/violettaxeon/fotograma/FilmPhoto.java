@@ -20,10 +20,14 @@ final class FilmPhoto {
 
     private FilmPhoto() {}
 
-    static void develop(File source, File destination, CaptureFilter filter,
-                        float contrast, int maxEdge) throws IOException {
+    static PortraitPhoto.Result develop(File source, File destination, CaptureFilter filter,
+                                       float contrast, int maxEdge, boolean enhanceNight,
+                                       int backgroundBlur) throws IOException {
         Bitmap photo = readUpright(source, maxEdge);
         try {
+            if (enhanceNight) NightPhoto.enhance(photo);
+            var portrait = backgroundBlur > 0 ? PortraitPhoto.blurBackground(photo, backgroundBlur)
+                    : PortraitPhoto.Result.SKIPPED;
             Random random = new Random();
             switch (filter) {
                 case ORIGINAL -> { }
@@ -52,6 +56,7 @@ final class FilmPhoto {
                     throw new IOException("JPEG encoding failed");
                 }
             }
+            return portrait;
         } finally {
             photo.recycle();
         }
