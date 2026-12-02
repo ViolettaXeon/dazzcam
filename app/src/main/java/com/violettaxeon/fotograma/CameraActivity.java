@@ -424,7 +424,8 @@ public final class CameraActivity extends ComponentActivity {
                 for (TextView button : modeButtons.values()) {
                     button.setLayoutParams(new LinearLayout.LayoutParams(slot, dp(44)));
                 }
-                int edge = (width - slot) / 2;
+                // Half a slot leaves a neighboring mode visible at either end.
+                int edge = slot / 2;
                 modeTrack.setPadding(edge, dp(2), edge, dp(2));
                 centerMode();
             }
@@ -1272,6 +1273,8 @@ public final class CameraActivity extends ComponentActivity {
         modeScroll.post(() -> {
             TextView current = modeButtons.get(captureMode);
             int offset = current.getLeft() + (current.getWidth() - modeScroll.getWidth()) / 2;
+            int lastOffset = Math.max(0, modeTrack.getWidth() - modeScroll.getWidth());
+            offset = Math.max(0, Math.min(offset, lastOffset));
             if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 modeScroll.smoothScrollTo(offset, 0);
             } else {
