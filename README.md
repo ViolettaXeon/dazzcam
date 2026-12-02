@@ -8,13 +8,15 @@ Cámara Android con controles translúcidos, filtros de foto y una biblioteca pr
 
 ## Controles de cámara
 
-Arriba a la izquierda está Formato y a la derecha están Flash o Linterna, Live y Configuración. Expande los accesos de la derecha para ver Noche y Proporción. El botón de seis puntos a la derecha del obturador abre el panel inferior, que reúne Flash o Linterna, Profundidad, Live, Temporizador, Exposición, Estilos, Proporción, Noche, Cuadrícula, Nivelador y Formato. Formato ajusta el tamaño de salida JPEG o la calidad de video MP4.
+Arriba a la izquierda está Formato y a la derecha están Flash o Linterna, Live y Configuración. Expande los accesos de la derecha para ver Noche y Proporción. El botón de seis puntos a la derecha del obturador abre el panel inferior, que reúne Flash o Linterna, Profundidad, Live, Temporizador, Exposición, Estilos, Proporción, Noche, Cuadrícula, Nivelador, Formato y HDR. En Video, Formato ajusta la calidad de MP4.
 
+- **Selección rápida.** Temporizador, Live, Proporción y Flash abren un panel bajo el obturador. Exposición, Profundidad y HDR se ajustan en una escala. La flecha vuelve al panel desde el que abriste el ajuste.
+- **Formato de imagen.** JPEG está disponible. El selector muestra HEIF y RAW como opciones inactivas. Mantén pulsado JPEG en el visor o en el selector para elegir un máximo de 1200, 1800 o 2400 píxeles en el lado largo.
 - **Configuración.** Toca el engranaje junto a los controles superiores para elegir la proporción de foto, la calidad de video, las guías, el nivelador y la ubicación aproximada. Las opciones de video dependen del lente.
 - **Pro.** Ajusta ISO y obturación si el sensor lo permite, compensación EV en exposición automática, contraste y balance de blancos. Toca el visor para enfocar. En Pro puedes mantener bloqueado ese enfoque.
 - **Noche.** En Foto, activa Noche desde los controles superiores expandidos o el panel inferior. Si el lente ofrece la extensión de Noche, Fotograma la utiliza. En los demás lentes, reduce ruido y aclara sombras en una sola toma al guardarla. Activar Noche desactiva Live.
 - **Retrato.** Toca `ƒ` para ajustar el desenfoque. Si el lente carece de una extensión de retrato con intensidad ajustable, Fotograma usa un modelo incluido en la app para distinguir a las personas del fondo al guardar. El análisis se realiza en el teléfono. El ajuste 0 desactiva el desenfoque.
-- **HDR.** La captura HDR de foto depende de las extensiones del dispositivo y se revela como JPEG. El video usa HLG de 10 bits con el filtro Original cuando el lente y el codificador lo permiten.
+- **HDR.** Fotograma usa la extensión de HDR o la escena HDR de Camera2 cuando el lente la ofrece. La foto se revela como JPEG. Activar HDR de foto en los controles desactiva Live y Noche. El video usa HLG de 10 bits con el filtro Original cuando el lente y el codificador lo permiten.
 - **Foto Live.** Después de tocar el disparador, Fotograma graba un clip silencioso de unos tres segundos y toma la foto durante el clip. Puedes reproducirlo desde la foto en Biblioteca y exportar el JPEG y el MP4 por separado. Live y HDR de foto son modos de captura alternativos.
 - **Panorámica.** Toma tres fotos de izquierda a derecha y deja aproximadamente un tercio de solape entre tomas. Fotograma alinea y une las tres imágenes.
 - **Metadatos.** En la biblioteca, pulsa **Metadatos** para ver el filtro y HDR aplicados, los datos EXIF disponibles y la ubicación, si se autorizó y se obtuvo. Fotograma conserva ISO y exposición de la foto cuando los proporciona la cámara.

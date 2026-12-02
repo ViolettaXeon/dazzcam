@@ -1,4 +1,7 @@
 <resources>
+    <string name="camera_options_back">Volver</string>
+    <string name="camera_option_unavailable">%1$s · no disponible</string>
+    <string name="camera_jpeg_size_hint">Mantén pulsado JPEG para cambiar el largo máximo.</string>
     <string name="app_name">Fotograma</string>
     <string name="capture">Tomar foto</string>
     <string name="allow_camera">Permitir cámara</string>
