@@ -41,7 +41,7 @@ final class FocusExposureControl extends LinearLayout {
     private float step;
     private ListenableFuture<Integer> latestExposure;
 
-    FocusExposureControl(Context context) {
+    FocusExposureControl(Context context, Runnable exposureChanged) {
         super(context);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
@@ -71,6 +71,7 @@ final class FocusExposureControl extends LinearLayout {
                 showValue(index);
                 if (user && camera != null && !locked && !lockPending) {
                     latestExposure = camera.getCameraControl().setExposureCompensationIndex(index);
+                    latestExposure.addListener(exposureChanged, ContextCompat.getMainExecutor(context));
                 }
             }
 

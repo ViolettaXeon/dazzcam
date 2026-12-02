@@ -41,6 +41,7 @@ final class CameraOptionPanel extends LinearLayout {
     private final HorizontalScrollView scroll;
     private final LinearLayout options;
     private final SeekBar scale;
+    private final LinearLayout scaleMarks;
     private final TextView hint;
     private List<Option> choices;
     private IntSupplier selection;
@@ -50,10 +51,14 @@ final class CameraOptionPanel extends LinearLayout {
     private int selected;
 
     CameraOptionPanel(Context context, Runnable back) {
+        this(context, back, false);
+    }
+
+    CameraOptionPanel(Context context, Runnable back, boolean compact) {
         super(context);
         setVisibility(GONE);
         setOrientation(VERTICAL);
-        setPadding(dp(12), dp(10), dp(12), dp(12));
+        setPadding(dp(12), dp(compact ? 4 : 10), dp(12), dp(compact ? 4 : 12));
         GradientDrawable surface = CaptureUi.liquidGlass(context, false, true);
         surface.setCornerRadius(dp(24));
         setBackground(surface);
@@ -61,8 +66,8 @@ final class CameraOptionPanel extends LinearLayout {
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
         ImageButton returnButton = new ImageButton(context);
-        returnButton.setContentDescription(context.getString(R.string.camera_options_back));
-        returnButton.setImageResource(R.drawable.camera_expand);
+        returnButton.setContentDescription(compact ? "Cerrar ajuste" : context.getString(R.string.camera_options_back));
+        returnButton.setImageResource(compact ? R.drawable.camera_controls_close : R.drawable.camera_expand);
         returnButton.setBackground(CaptureUi.liquidGlass(context, false, false));
         returnButton.setOnClickListener(view -> back.run());
         header.addView(returnButton, new LayoutParams(dp(48), dp(48)));
@@ -77,7 +82,7 @@ final class CameraOptionPanel extends LinearLayout {
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         ViewCompat.setAccessibilityHeading(title, true);
         heading.addView(title);
-        value = CaptureUi.label(context, "", 24, CaptureUi.text(context));
+        value = CaptureUi.label(context, "", compact ? 17 : 24, CaptureUi.text(context));
         value.setGravity(Gravity.START);
         value.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         heading.addView(value);
@@ -91,13 +96,18 @@ final class CameraOptionPanel extends LinearLayout {
         var rowLayout = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         rowLayout.topMargin = dp(10);
         addView(scroll, rowLayout);
+        scaleMarks = new LinearLayout(context);
+        scaleMarks.setPadding(dp(16), 0, dp(16), 0);
+        scaleMarks.setVisibility(GONE);
+        scaleMarks.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        addView(scaleMarks, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         scale = new SeekBar(context);
         scale.setPadding(dp(16), 0, dp(16), 0);
         var marker = CaptureUi.rounded(context, CaptureUi.accent(context), Color.TRANSPARENT, 2);
         marker.setSize(dp(3), dp(26));
         scale.setThumb(marker);
         scale.setSplitTrack(false);
-        addView(scale, new LayoutParams(LayoutParams.MATCH_PARENT, dp(49)));
+        addView(scale, new LayoutParams(LayoutParams.MATCH_PARENT, dp(compact ? 44 : 49)));
         hint = CaptureUi.label(context, "", 12, CaptureUi.muted(context));
         hint.setGravity(Gravity.START);
         hint.setPadding(0, dp(4), 0, 0);
@@ -112,6 +122,7 @@ final class CameraOptionPanel extends LinearLayout {
         dragging = false;
         title.setText(name);
         scale.setVisibility(GONE);
+        scaleMarks.setVisibility(GONE);
         hint.setVisibility(GONE);
         scroll.setVisibility(VISIBLE);
         options.setBackground(null);
@@ -178,6 +189,7 @@ final class CameraOptionPanel extends LinearLayout {
         dragging = false;
         title.setText(name);
         scroll.setVisibility(GONE);
+        scaleMarks.setVisibility(GONE);
         setHint(description);
         scale.setVisibility(maximum == 0 ? GONE : VISIBLE);
         scale.setContentDescription(name);
@@ -202,6 +214,17 @@ final class CameraOptionPanel extends LinearLayout {
         });
         refresh(true);
         setVisibility(VISIBLE);
+    }
+
+    void setScaleMarks(List<String> marks) {
+        scaleMarks.removeAllViews();
+        scaleMarks.setVisibility(marks.size() > 1 ? VISIBLE : GONE);
+        for (int i = 0; i < marks.size(); i++) {
+            var label = CaptureUi.label(getContext(), marks.get(i), 12, CaptureUi.muted(getContext()));
+            boolean end = i == marks.size() - 1;
+            if (i == 0 || end) label.setGravity(end ? Gravity.END : Gravity.START);
+            scaleMarks.addView(label, new LayoutParams(0, LayoutParams.WRAP_CONTENT, i == 0 || end ? 0.5f : 1f));
+        }
     }
 
     void refresh(boolean enabled) {

@@ -118,7 +118,15 @@ public final class CameraActivity extends ComponentActivity {
     private int portraitStrength = 100;
     private HorizontalScrollView modeScroll;
     private Mode centeredMode;
-    private TextView proButton;
+    private LinearLayout proStrip;
+    private CameraOptionPanel proScale;
+    private ProControls.Control selectedProControl;
+    private final java.util.EnumMap<ProControls.Control, TextView> proButtons =
+            new java.util.EnumMap<>(ProControls.Control.class);
+    private final androidx.activity.OnBackPressedCallback proBack =
+            new androidx.activity.OnBackPressedCallback(false) {
+                @Override public void handleOnBackPressed() { closeProScale(); }
+            };
     private TextView liveButton;
     private View quickPanel;
     private LinearLayout modeDock;
@@ -180,6 +188,7 @@ public final class CameraActivity extends ComponentActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getOnBackPressedDispatcher().addCallback(this, controlsBack);
+        getOnBackPressedDispatcher().addCallback(this, proBack);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         library = new PrivateLibrary(this);
         if (state != null) {
@@ -264,7 +273,7 @@ public final class CameraActivity extends ComponentActivity {
         guides = new ViewfinderGuides(this);
         configureGuides();
         frame.addView(guides, new FrameLayout.LayoutParams(-1, -1));
-        focusExposure = new FocusExposureControl(this);
+        focusExposure = new FocusExposureControl(this, this::updateProExposure);
         frame.addView(focusExposure, new FrameLayout.LayoutParams(dp(94), -2, Gravity.TOP | Gravity.LEFT));
         guides.resume();
         var taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
@@ -306,21 +315,11 @@ public final class CameraActivity extends ComponentActivity {
         levelButton = quickControl("⊖", "Nivelador", this::toggleLevel);
         formatButton = quickControl("JPEG", "Formato", this::chooseFormat);
         formatButton.setOnLongClickListener(view -> openPhotoSize());
-        proButton = quickControl("±", "Pro", () -> {
-            hideQuickPanel();
-            if (camera != null) {
-                pro.show(this, camera, CameraHardware.isMotoG05() && front, () -> {
-                    focusExposure.reset();
-                    pro.apply(camera);
-                });
-            }
-        });
         addQuickRow(panel, flashButton, liveButton, aspectButton);
         addQuickRow(panel, timerButton, exposureButton, depthButton);
         addQuickRow(panel, nightButton, formatButton, filterButton);
         hdrButton = quickControl("HDR", "HDR", this::chooseHdr);
         addQuickRow(panel, gridButton, levelButton, hdrButton);
-        panel.addView(proButton, new LinearLayout.LayoutParams(-1, -2));
         ScrollView panelScroll = new ScrollView(this);
         panelScroll.addView(panel);
         panelScroll.setVerticalScrollBarEnabled(false);
@@ -353,6 +352,8 @@ public final class CameraActivity extends ComponentActivity {
         permissionButton = CaptureUi.control(this, "Permitir cámara", view -> requestCamera());
         permissionButton.setVisibility(View.GONE);
         frame.addView(permissionButton, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        buildProStrip(landscape ? shell : screen);
 
         LinearLayout dock = new LinearLayout(this);
         dock.setGravity(Gravity.CENTER);
@@ -459,6 +460,116 @@ public final class CameraActivity extends ComponentActivity {
         updateControls();
     }
 
+    private void buildProStrip(LinearLayout parent) {
+        proStrip = new LinearLayout(this);
+        proStrip.setOrientation(LinearLayout.VERTICAL);
+        proStrip.setVisibility(View.GONE);
+        proScale = new CameraOptionPanel(this, this::closeProScale, true);
+        proStrip.addView(proScale, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(2), dp(4), dp(2), 0);
+        row.setBackground(CaptureUi.liquidGlass(this, false, true));
+        for (ProControls.Control control : ProControls.Control.values()) {
+            TextView button = CaptureUi.control(this, control.mark, view -> {
+                if (selectedProControl == control) closeProScale();
+                else showProScale(control);
+            });
+            button.setPadding(dp(1), dp(3), dp(1), dp(3));
+            button.setMinHeight(dp(54));
+            button.setTextSize(10);
+            button.setMaxLines(2);
+            button.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            proButtons.put(control, button);
+            var item = new LinearLayout.LayoutParams(0, -1, 1f);
+            item.setMarginStart(dp(1));
+            item.setMarginEnd(dp(1));
+            row.addView(button, item);
+        }
+        proStrip.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        int width = getResources().getConfiguration().screenWidthDp > 560 ? dp(500) : -1;
+        var layout = new LinearLayout.LayoutParams(width, -2);
+        layout.gravity = Gravity.CENTER_HORIZONTAL;
+        layout.topMargin = dp(4);
+        parent.addView(proStrip, layout);
+    }
+
+    private void showProScale(ProControls.Control control) {
+        Camera active = camera;
+        if (active == null || captureMode != Mode.PRO || imageCapture == null || opening || busy || countdown > 0) return;
+        hideQuickPanel();
+        focusExposure.hide();
+        selectedProControl = control;
+        var slider = pro.scale(control, active, focusExposure.isLocked());
+        proScale.showScale(control.title, slider.max(),
+                () -> pro.scale(control, active, focusExposure.isLocked()).value(),
+                slider.label(), slider.hint(), value -> {
+                    if (camera != active || selectedProControl != control) return;
+                    boolean locked = focusExposure.isLocked();
+                    if (control == ProControls.Control.EXPOSURE && locked) return;
+                    if (value > 0 && (control == ProControls.Control.ISO || control == ProControls.Control.SHUTTER)) {
+                        focusExposure.reset();
+                        locked = false;
+                    }
+                    pro.change(control, value, active, locked);
+                    updateControls();
+                });
+        proScale.setScaleMarks(pro.marks(control));
+        proBack.setEnabled(true);
+        renderProButtons(true);
+    }
+
+    private void closeProScale() {
+        if (selectedProControl == null) return;
+        selectedProControl = null;
+        proScale.setVisibility(View.GONE);
+        proBack.setEnabled(false);
+        renderProButtons(camera != null && imageCapture != null && !opening && !busy && countdown == 0);
+    }
+
+    private void updateProStrip(boolean ready) {
+        boolean visible = captureMode == Mode.PRO;
+        proStrip.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible || !ready) closeProScale();
+        if (visible) renderProButtons(ready);
+        if (selectedProControl != null) proScale.refresh(true);
+    }
+
+    private void updateProExposure() {
+        if (isDestroyed() || captureMode != Mode.PRO || camera == null || imageCapture == null) return;
+        pro.rememberExposure(camera);
+        updateProStrip(!opening && !busy && countdown == 0);
+    }
+
+    private void renderProButtons(boolean ready) {
+        for (var entry : proButtons.entrySet()) {
+            ProControls.Control control = entry.getKey();
+            TextView button = entry.getValue();
+            var scale = ready ? pro.scale(control, camera, focusExposure.isLocked()) : null;
+            String current = scale == null ? "—" : scale.current();
+            String summary = switch (current) {
+                case "Automático" -> "Auto";
+                case "No disponible" -> "—";
+                case "Incandescente" -> "Incand.";
+                case "Fluorescente" -> "Fluor.";
+                case "AF bloqueado" -> "Bloq.";
+                default -> current;
+            };
+            var text = new android.text.SpannableString(control.mark + "\n" + summary);
+            text.setSpan(new android.text.style.RelativeSizeSpan(1.35f), 0, control.mark.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            button.setText(text);
+            button.setContentDescription(control.title + " · " + current);
+            boolean selected = selectedProControl == control;
+            button.setSelected(selected);
+            button.setEnabled(ready);
+            button.setAlpha(ready ? 1f : 0.5f);
+            button.setTextColor(selected ? CaptureUi.accent(this) : CaptureUi.text(this));
+            button.setBackground(CaptureUi.rounded(this, selected ? CaptureUi.selected(this) : Color.TRANSPARENT,
+                    selected ? CaptureUi.accent(this) : Color.TRANSPARENT, 14));
+        }
+    }
+
     private void updateControls() {
         boolean ready = !opening && (isVideoMode() ? videoCapture != null : imageCapture != null);
         boolean canChange = !busy && recording == null && !opening && countdown == 0;
@@ -476,6 +587,7 @@ public final class CameraActivity extends ComponentActivity {
         }
         updateModeAction(canChange);
         updateQuickPanel(canChange);
+        updateProStrip(ready && canChange);
         if (optionPanel.getVisibility() == View.VISIBLE && (canChange || opening)) {
             optionPanel.refresh(canChange);
         } else if (!canChange) {
@@ -589,6 +701,7 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void showQuickPanel() {
+        closeProScale();
         focusExposure.hide();
         guides.hideFocusMarker();
         quickPanel.setVisibility(View.VISIBLE);
@@ -612,6 +725,7 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void openOptionPanel() {
+        closeProScale();
         if (optionPanel.getVisibility() == View.VISIBLE) {
             choosingSizeFromFormat = false;
             return;
@@ -803,8 +917,6 @@ public final class CameraActivity extends ComponentActivity {
                 canChange, level);
         styleShortcut(formatButton, photo ? "JPEG" : "MP4", "Formato", "Formato de captura",
                 canChange && captureMode != Mode.PANORAMA, false);
-        styleShortcut(proButton, "±", "Pro", "Controles Pro", ready && captureMode == Mode.PRO, false);
-        proButton.setVisibility(captureMode == Mode.PRO ? View.VISIBLE : View.GONE);
         styleShortcut(hdrButton, "HDR", "Rango dinámico", "HDR · " + (hdrActive || videoHdrActive ? "activo" : "desactivado"),
                 ready && (captureMode == Mode.PHOTO || isVideoMode()), hdrActive || videoHdrActive);
     }
@@ -1019,6 +1131,10 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void chooseExposure() {
+        if (captureMode == Mode.PRO) {
+            showProScale(ProControls.Control.EXPOSURE);
+            return;
+        }
         Camera active = camera;
         if (active == null) return;
         if (focusExposure.isLocked()) {
@@ -1250,16 +1366,19 @@ public final class CameraActivity extends ComponentActivity {
         Camera active = camera;
         if (active == null || opening || busy) return;
         if (!guides.containsPreviewPoint(x, y)) return;
+        closeProScale();
         var point = viewfinder.getMeteringPointFactory().createPoint(x, y);
         focusExposure.showAt(active, x, y);
 
         var info = active.getCameraInfo();
         int af = FocusMeteringAction.FLAG_AF;
         int ae = FocusMeteringAction.FLAG_AE;
-        boolean autofocus = !(front && CameraHardware.isMotoG05())
+        boolean autofocus = !(captureMode == Mode.PRO && pro.usesManualFocus())
+                && !(front && CameraHardware.isMotoG05())
                 && info.isFocusMeteringSupported(new FocusMeteringAction.Builder(point, af).build());
         boolean lockFocus = autofocus && captureMode == Mode.PRO && pro.locksFocus();
         boolean exposure = !lockFocus && !focusExposure.isLocked()
+                && !(captureMode == Mode.PRO && pro.usesManualExposure())
                 && info.isFocusMeteringSupported(new FocusMeteringAction.Builder(point, ae).build());
         int flags = (autofocus ? af : 0) | (exposure ? ae : 0);
         if (flags == 0) return;
@@ -1529,7 +1648,7 @@ public final class CameraActivity extends ComponentActivity {
             if (photoFlashAvailable()) {
                 capture.setFlashMode(photoFlash);
             }
-            if (captureMode == Mode.PRO) pro.apply(camera);
+            if (captureMode == Mode.PRO) pro.bind(camera, front && CameraHardware.isMotoG05());
             if (depth != null) depth.setExtensionStrength(portraitStrength);
             if (captureMode == Mode.PANORAMA) status.setText("Panorámica · toma la primera de tres fotos");
             else if (captureMode == Mode.PORTRAIT) status.setText(hardwarePortrait
@@ -1998,6 +2117,7 @@ public final class CameraActivity extends ComponentActivity {
         cancelLocationRequest();
         if (guides != null) guides.pause();
         if (focusExposure != null) focusExposure.hide();
+        closeProScale();
         if (quickPanel != null) hideQuickPanel();
         super.onStop();
     }

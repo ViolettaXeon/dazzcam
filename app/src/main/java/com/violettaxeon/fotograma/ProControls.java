@@ -1,16 +1,10 @@
 package com.violettaxeon.fotograma;
 
-import android.app.AlertDialog;
-import android.content.Context;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
-import android.widget.ArrayAdapter;
-import android.widget.CheckBox;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.SeekBar;
-import android.widget.Spinner;
+import android.util.Range;
 
+import androidx.annotation.OptIn;
 import androidx.camera.camera2.interop.Camera2CameraControl;
 import androidx.camera.camera2.interop.Camera2CameraInfo;
 import androidx.camera.camera2.interop.CaptureRequestOptions;
@@ -19,157 +13,229 @@ import androidx.camera.core.Camera;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.IntFunction;
 
-@androidx.annotation.OptIn(markerClass = ExperimentalCamera2Interop.class)
+@OptIn(markerClass = ExperimentalCamera2Interop.class)
 final class ProControls {
+    enum Control {
+        FOCUS("Enfoque", "AF"), WB("Balance de blancos", "WB"),
+        SHUTTER("Obturación", "S"), ISO("Sensibilidad ISO", "ISO"),
+        EXPOSURE("Exposición", "EV"), CONTRAST("Contraste", "◐");
+
+        final String title;
+        final String mark;
+
+        Control(String title, String mark) {
+            this.title = title;
+            this.mark = mark;
+        }
+    }
+
+    record Scale(int max, int value, IntFunction<String> label, String hint) {
+        String current() { return label.apply(value); }
+    }
+
+    private record WhiteBalance(int mode, String label, String mark) {}
+    private static final WhiteBalance AUTO = new WhiteBalance(CaptureRequest.CONTROL_AWB_MODE_AUTO, "Automático", "A");
+    private static final List<WhiteBalance> PRESETS = List.of(AUTO,
+            new WhiteBalance(CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT, "Incandescente", "◉"),
+            new WhiteBalance(CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT, "Luz diurna", "☀"),
+            new WhiteBalance(CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT, "Fluorescente", "▰"),
+            new WhiteBalance(CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT, "Nublado", "☁"));
+
     private int iso;
-    private int shutter = 50;
+    private long shutter;
     private int ev;
-    private int whiteBalance = CaptureRequest.CONTROL_AWB_MODE_AUTO;
-    private boolean lockFocus;
+    private int whiteBalance = AUTO.mode();
+    private int focus;
+    private boolean focusSupported;
+    private float focusDistance;
+    private Range<Integer> isoRange;
+    private Range<Long> timeRange;
+    private List<WhiteBalance> whiteBalances = List.of(AUTO);
     float contrast;
 
-    void show(Context context, Camera camera, boolean fixedFocus, Runnable apply) {
+    void bind(Camera camera, boolean fixedFocus) {
         var info = Camera2CameraInfo.from(camera.getCameraInfo());
-        var isoRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
-        var time = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
         int[] capabilities = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
-        boolean manual = isoRange != null && time != null && capabilities != null
-                && Arrays.stream(capabilities).anyMatch(value ->
-                value == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR);
-        ScrollView scroll = new ScrollView(context);
-        LinearLayout fields = new LinearLayout(context);
-        fields.setOrientation(LinearLayout.VERTICAL);
-        int pad = CaptureUi.dp(context, 20);
-        fields.setPadding(pad, 0, pad, pad);
-        scroll.addView(fields);
-        SeekBar isoControl = null, timeControl = null;
-        if (manual) {
-            isoControl = slider(fields, isoRange.getUpper() - isoRange.getLower() + 1,
-                    iso == 0 ? 0 : isoRange.clamp(iso) - isoRange.getLower() + 1,
-                    value -> value == 0 ? "ISO automático" : "ISO " + (isoRange.getLower() + value - 1));
-            timeControl = slider(fields, 100, shutter, value -> String.format(Locale.ROOT,
-                    "Obturación manual · %.1f ms", exposureTime(time, value) / 1_000_000.0));
-        } else {
-            fields.addView(CaptureUi.label(context, "ISO y obturación manuales no disponibles", 14, CaptureUi.muted(context)));
-        }
-        var exposure = camera.getCameraInfo().getExposureState();
-        var range = exposure.getExposureCompensationRange();
-        SeekBar exposureControl = slider(fields, range.getUpper() - range.getLower(),
-                range.clamp(ev) - range.getLower(),
-                value -> String.format(Locale.ROOT, "Exposición automática · %+.1f EV",
-                        (value + range.getLower()) * exposure.getExposureCompensationStep().floatValue()));
-        exposureControl.setEnabled(exposure.isExposureCompensationSupported());
-        SeekBar contrastControl = slider(fields, 100, Math.round(contrast * 50) + 50,
-                value -> "Contraste · " + (value * 2 - 100));
+        boolean manual = includes(capabilities, CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR);
+        isoRange = manual ? info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) : null;
+        timeRange = manual ? info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE) : null;
+        Float nearest = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+        focusSupported = !fixedFocus && (nearest == null || nearest > 0f);
+        int[] afModes = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+        focusDistance = focusSupported && nearest != null && includes(afModes, CaptureRequest.CONTROL_AF_MODE_OFF)
+                ? nearest : 0f;
+
         int[] modes = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES);
-        var values = new ArrayList<Integer>();
-        var labels = new ArrayList<String>();
-        values.add(CaptureRequest.CONTROL_AWB_MODE_AUTO);
-        labels.add("Balance de blancos automático");
-        if (modes != null) {
-            for (int value : modes) {
-                String label = switch (value) {
-                    case CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT -> "Luz de día";
-                    case CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT -> "Nublado";
-                    case CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT -> "Tungsteno";
-                    case CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT -> "Fluorescente";
-                    case CaptureRequest.CONTROL_AWB_MODE_SHADE -> "Sombra";
-                    default -> null;
-                };
-                if (label != null) {
-                    values.add(value);
-                    labels.add(label);
+        var supported = new ArrayList<WhiteBalance>();
+        for (var preset : PRESETS) {
+            if (includes(modes, preset.mode())) supported.add(preset);
+        }
+        whiteBalances = supported.isEmpty() ? List.of(AUTO) : List.copyOf(supported);
+        apply(camera, false);
+        applyExposure(camera);
+    }
+
+    Scale scale(Control control, Camera camera, boolean exposureLocked) {
+        return switch (control) {
+            case FOCUS -> !focusSupported ? unavailable("Este lente tiene enfoque fijo.")
+                    : new Scale(focusDistance > 0f ? 102 : 1, effectiveFocus(), this::focusLabel,
+                    "AF bloqueado conserva el enfoque después de tocar el visor.");
+            case WB -> new Scale(whiteBalances.size() - 1, whiteBalanceIndex(),
+                    index -> whiteBalances.get(index).label(), "");
+            case ISO -> !manualSupported() ? unavailable("Este lente no ofrece ISO manual.")
+                    : new Scale(isoRange.getUpper() - isoRange.getLower() + 1,
+                    iso == 0 ? 0 : isoRange.clamp(iso) - isoRange.getLower() + 1,
+                    value -> value == 0 ? "Auto" : String.valueOf(isoRange.getLower() + value - 1),
+                    "ISO y obturación pasan juntos de automático a manual.");
+            case SHUTTER -> !manualSupported() ? unavailable("Este lente no ofrece obturación manual.")
+                    : new Scale(101, shutter == 0 ? 0 : shutterIndex(), value -> value == 0 ? "Auto"
+                    : shutterLabel(timeAt(value)), "ISO y obturación pasan juntos de automático a manual.");
+            case EXPOSURE -> exposureScale(camera, exposureLocked);
+            case CONTRAST -> new Scale(100, Math.round(contrast * 50) + 50,
+                    value -> String.format(Locale.getDefault(), "%+d", value * 2 - 100),
+                    "Se aplica al guardar la foto.");
+        };
+    }
+
+    List<String> marks(Control control) {
+        if (control != Control.WB) return List.of();
+        var marks = new ArrayList<String>();
+        for (var preset : whiteBalances) marks.add(preset.mark());
+        return marks;
+    }
+
+    void change(Control control, int value, Camera camera, boolean exposureLocked) {
+        switch (control) {
+            case CONTRAST -> {
+                contrast = (value - 50) / 50f;
+                return;
+            }
+            case EXPOSURE -> {
+                var range = camera.getCameraInfo().getExposureState().getExposureCompensationRange();
+                ev = range.getLower() + value;
+                applyExposure(camera);
+                return;
+            }
+            case FOCUS -> {
+                focus = value;
+                camera.getCameraControl().cancelFocusAndMetering();
+            }
+            case WB -> whiteBalance = whiteBalances.get(value).mode();
+            case ISO, SHUTTER -> {
+                if (value == 0) {
+                    iso = 0;
+                    shutter = 0;
+                } else {
+                    if (iso == 0) iso = isoRange.clamp(100);
+                    if (shutter == 0) shutter = timeRange.clamp(16_666_667L);
+                    if (control == Control.ISO) iso = isoRange.getLower() + value - 1;
+                    else shutter = timeAt(value);
                 }
             }
         }
-        Spinner wb = new Spinner(context);
-        wb.setContentDescription("Balance de blancos");
-        wb.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_spinner_dropdown_item, labels));
-        wb.setSelection(Math.max(0, values.indexOf(whiteBalance)));
-        fields.addView(wb);
-        CheckBox focus = new CheckBox(context);
-        Float minimumFocus = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
-        boolean canFocus = !fixedFocus && (minimumFocus == null || minimumFocus > 0f);
-        focus.setText(canFocus ? "Bloquear enfoque automático después de tocar el visor"
-                : "Este lente tiene enfoque fijo");
-        focus.setEnabled(canFocus);
-        focus.setTextColor(CaptureUi.text(context));
-        focus.setChecked(canFocus && lockFocus);
-        fields.addView(focus);
-
-        SeekBar isoSlider = isoControl;
-        SeekBar timeSlider = timeControl;
-        new AlertDialog.Builder(context).setTitle("Controles Pro").setView(scroll)
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Aplicar", (dialog, which) -> {
-                    iso = isoSlider == null || isoSlider.getProgress() == 0 ? 0
-                            : isoRange.getLower() + isoSlider.getProgress() - 1;
-                    shutter = timeSlider == null ? 50 : timeSlider.getProgress();
-                    ev = range.getLower() + exposureControl.getProgress();
-                    contrast = (contrastControl.getProgress() - 50) / 50f;
-                    whiteBalance = values.get(wb.getSelectedItemPosition());
-                    lockFocus = focus.isChecked();
-                    apply.run();
-                }).show();
+        apply(camera, exposureLocked);
+        if ((control == Control.ISO || control == Control.SHUTTER) && value == 0) applyExposure(camera);
     }
 
-    boolean locksFocus() {
-        return lockFocus;
+    boolean locksFocus() { return effectiveFocus() == 1; }
+    boolean usesManualFocus() { return effectiveFocus() >= 2; }
+
+    private boolean manualSupported() { return isoRange != null && timeRange != null; }
+    boolean usesManualExposure() { return manualSupported() && iso > 0 && shutter > 0; }
+
+    private int effectiveFocus() {
+        if (!focusSupported) return 0;
+        return Math.min(focus, focusDistance > 0f ? 102 : 1);
     }
 
-    void apply(Camera camera) {
-        var info = Camera2CameraInfo.from(camera.getCameraInfo());
-        var options = new CaptureRequestOptions.Builder();
-        int[] wb = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES);
-        if (wb != null && Arrays.stream(wb).anyMatch(value -> value == whiteBalance)) {
-            options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, whiteBalance);
+    private String focusLabel(int value) {
+        if (value == 0) return "AF";
+        if (value == 1) return "AF bloqueado";
+        if (value == 2) return "∞";
+        float meters = 1f / (focusDistance * (value - 2) / 100f);
+        return String.format(Locale.getDefault(), "%.2f m", meters);
+    }
+
+    private int whiteBalanceIndex() {
+        for (int i = 0; i < whiteBalances.size(); i++) {
+            if (whiteBalances.get(i).mode() == whiteBalance) return i;
         }
-        var isoRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
-        var time = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
-        int[] capabilities = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
-        if (iso > 0 && isoRange != null && time != null && capabilities != null
-                && Arrays.stream(capabilities).anyMatch(value ->
-                value == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)) {
+        return 0;
+    }
+
+    private Scale exposureScale(Camera camera, boolean locked) {
+        var state = camera.getCameraInfo().getExposureState();
+        if (usesManualExposure()) return unavailable("Vuelve a ISO y obturación automáticos para ajustar EV.");
+        if (!state.isExposureCompensationSupported()) return unavailable("Este lente no ofrece compensación EV.");
+        var range = state.getExposureCompensationRange();
+        float step = state.getExposureCompensationStep().floatValue();
+        IntFunction<String> label = value -> String.format(Locale.getDefault(), "%+.1f EV",
+                (range.getLower() + value) * step);
+        int value = range.clamp(state.getExposureCompensationIndex()) - range.getLower();
+        if (locked) return new Scale(0, 0, ignored -> label.apply(value),
+                "Toca el visor y abre el candado para ajustar EV.");
+        return new Scale(range.getUpper() - range.getLower(), value, label, "");
+    }
+
+    void rememberExposure(Camera camera) {
+        var state = camera.getCameraInfo().getExposureState();
+        if (!usesManualExposure() && state.isExposureCompensationSupported()) {
+            ev = state.getExposureCompensationIndex();
+        }
+    }
+
+    private void applyExposure(Camera camera) {
+        var state = camera.getCameraInfo().getExposureState();
+        if (!usesManualExposure() && state.isExposureCompensationSupported()) {
+            camera.getCameraControl().setExposureCompensationIndex(state.getExposureCompensationRange().clamp(ev));
+        }
+    }
+
+    private void apply(Camera camera, boolean locked) {
+        var options = new CaptureRequestOptions.Builder();
+        options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE,
+                whiteBalances.get(whiteBalanceIndex()).mode());
+        if (usesManualExposure()) {
             options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
             options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, isoRange.clamp(iso));
-            options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureTime(time, shutter));
-        } else {
-            var exposure = camera.getCameraInfo().getExposureState();
-            if (exposure.isExposureCompensationSupported()) {
-                camera.getCameraControl().setExposureCompensationIndex(
-                        exposure.getExposureCompensationRange().clamp(ev));
-            }
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, timeRange.clamp(shutter));
+        } else if (locked) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true);
+        }
+        if (usesManualFocus()) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+            options.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, focusDistance * (focus - 2) / 100f);
         }
         Camera2CameraControl.from(camera.getCameraControl()).setCaptureRequestOptions(options.build());
-        if (!lockFocus) camera.getCameraControl().cancelFocusAndMetering();
     }
 
-    private static long exposureTime(android.util.Range<Long> time, int progress) {
-        long low = time.getLower(), high = Math.min(time.getUpper(), 250_000_000L);
-        return time.clamp(Math.round(low * Math.pow((double) Math.max(low, high) / low, progress / 100.0)));
+    private long timeAt(int value) {
+        long low = timeRange.getLower(), high = Math.max(low, Math.min(timeRange.getUpper(), 1_000_000_000L));
+        return timeRange.clamp(Math.round(low * Math.pow(high / (double) low, (value - 1) / 100.0)));
     }
 
-    private static SeekBar slider(LinearLayout parent, int max, int progress, IntFunction<String> name) {
-        Context context = parent.getContext();
-        var label = CaptureUi.label(context, name.apply(progress), 14, CaptureUi.text(context));
-        parent.addView(label);
-        SeekBar bar = new SeekBar(context);
-        bar.setMax(max);
-        bar.setProgress(progress);
-        bar.setMinimumHeight(CaptureUi.dp(context, 44));
-        bar.setContentDescription(name.apply(progress));
-        parent.addView(bar);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar view, int value, boolean user) {
-                label.setText(name.apply(value));
-                view.setContentDescription(label.getText());
-            }
-            @Override public void onStartTrackingTouch(SeekBar view) {}
-            @Override public void onStopTrackingTouch(SeekBar view) {}
-        });
-        return bar;
+    private int shutterIndex() {
+        long low = timeAt(1), high = timeAt(101);
+        if (low == high) return 1;
+        return Math.max(1, Math.min(101, 1 + (int) Math.round(
+                Math.log(timeRange.clamp(shutter) / (double) low) / Math.log(high / (double) low) * 100)));
+    }
+
+    private static String shutterLabel(long nanos) {
+        return nanos < 1_000_000_000L
+                ? "1/" + Math.round(1_000_000_000d / nanos) + " s"
+                : String.format(Locale.getDefault(), "%.1f s", nanos / 1_000_000_000d);
+    }
+
+    private static Scale unavailable(String hint) {
+        return new Scale(0, 0, ignored -> "No disponible", hint);
+    }
+
+    private static boolean includes(int[] values, int target) {
+        return values != null && Arrays.stream(values).anyMatch(value -> value == target);
     }
 }
