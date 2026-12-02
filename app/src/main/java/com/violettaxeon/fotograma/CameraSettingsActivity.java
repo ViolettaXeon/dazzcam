@@ -35,7 +35,12 @@ public final class CameraSettingsActivity extends ComponentActivity {
     static final String HDR = "photo_hdr";
     static final String GRID = "assistance_grid";
     static final String LEVEL = "horizon_level";
-    static final String LIVE = "live_photo";
+    static final String LIVE_MODE = "live_photo_mode";
+    static final int LIVE_OFF = 0, LIVE_AUTO = 1, LIVE_ALWAYS = 2;
+
+    static int liveMode(SharedPreferences prefs) {
+        return prefs.getInt(LIVE_MODE, prefs.getBoolean("live_photo", false) ? LIVE_ALWAYS : LIVE_OFF);
+    }
     static final String LOCATION = "capture_location";
 
     static SharedPreferences preferences(Context context) {
@@ -77,7 +82,9 @@ public final class CameraSettingsActivity extends ComponentActivity {
                         ? "" : "Este lente no ofrece HDR de foto.",
                 draft.getInt(HDR), index -> draft.putInt(HDR, index),
                 "Desactivado", "Cuando esté disponible");
-        toggle(capture, LIVE, "Foto Live", "Graba un clip breve junto a la foto.");
+        choice(capture, "Foto Live", "◎", "Automático guarda un clip cuando hay suficiente luz.",
+                draft.getInt(LIVE_MODE), index -> draft.putInt(LIVE_MODE, index),
+                "Desactivado", "Automático", "Siempre activo");
 
         LinearLayout video = section(fields, "Grabación");
         String[] videoQualities = getIntent().getStringArrayExtra("qualities");
@@ -118,7 +125,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
         values.putInt(VIDEO_HDR, prefs.getInt(VIDEO_HDR, 0));
         values.putInt(GRID, prefs.getInt(GRID, 1));
         values.putBoolean(LEVEL, prefs.getBoolean(LEVEL, false));
-        values.putBoolean(LIVE, prefs.getBoolean(LIVE, false));
+        values.putInt(LIVE_MODE, liveMode(prefs));
         values.putBoolean(LOCATION, prefs.getBoolean(LOCATION, false));
         return values;
     }
@@ -131,7 +138,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
                 .putInt(VIDEO_HDR, draft.getInt(VIDEO_HDR))
                 .putInt(GRID, draft.getInt(GRID))
                 .putBoolean(LEVEL, draft.getBoolean(LEVEL))
-                .putBoolean(LIVE, draft.getBoolean(LIVE))
+                .putInt(LIVE_MODE, draft.getInt(LIVE_MODE))
                 .putBoolean(LOCATION, draft.getBoolean(LOCATION))
                 .apply();
         setResult(RESULT_OK);

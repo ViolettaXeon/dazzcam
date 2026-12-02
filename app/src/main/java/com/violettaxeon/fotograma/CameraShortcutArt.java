@@ -56,6 +56,14 @@ final class CameraShortcutArt {
         @Override
         public void draw(Canvas canvas) {
             var bounds = getBounds();
+            String[] lines = symbol.split("\\n", 2);
+            if (lines.length == 2) {
+                paint.setTextSize(bounds.height() * 0.25f);
+                canvas.drawText(lines[0], bounds.exactCenterX(), bounds.exactCenterY(), paint);
+                paint.setTextSize(bounds.height() * 0.19f);
+                canvas.drawText(lines[1], bounds.exactCenterX(), bounds.exactCenterY() + bounds.height() * 0.21f, paint);
+                return;
+            }
             paint.setTextSize(bounds.height() * (symbol.length() > 2 ? 0.29f : 0.42f));
             float baseline = bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2f;
             canvas.drawText(symbol, bounds.exactCenterX(), baseline, paint);

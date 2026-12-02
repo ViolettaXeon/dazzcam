@@ -136,6 +136,9 @@ public final class CameraActivity extends ComponentActivity {
             };
     private TextView liveButton;
     private CameraGlassSurface quickPanel;
+    private LinearLayout quickRows;
+    private LinearLayout captureDock;
+    private Mode quickRowsMode;
     private LinearLayout modeDock;
     private CameraOptionPanel optionPanel;
     private FilterPanel filterPanel;
@@ -174,6 +177,7 @@ public final class CameraActivity extends ComponentActivity {
     private ImageCapture imageCapture;
     private VideoCapture<Recorder> videoCapture;
     private VideoCapture<Recorder> liveCapture;
+    private LiveLightMeter liveLightMeter;
     private LiveShot liveShot;
     private final java.util.ArrayList<File> panoramaFrames = new java.util.ArrayList<>();
     private Recording recording;
@@ -309,12 +313,15 @@ public final class CameraActivity extends ComponentActivity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(12), dp(13), dp(12), dp(10));
-        TextView panelTitle = CaptureUi.label(this, "Controles", 16, CaptureUi.text(this));
-        panelTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        panelTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        panelTitle.setPadding(dp(7), 0, 0, dp(4));
-        androidx.core.view.ViewCompat.setAccessibilityHeading(panelTitle, true);
-        panel.addView(panelTitle, new LinearLayout.LayoutParams(-1, -2));
+        View handle = new View(this);
+        handle.setBackground(CaptureUi.rounded(this, CaptureUi.muted(this), Color.TRANSPARENT, 2));
+        var handleLayout = new LinearLayout.LayoutParams(dp(34), dp(4));
+        handleLayout.gravity = Gravity.CENTER_HORIZONTAL;
+        handleLayout.bottomMargin = dp(8);
+        panel.addView(handle, handleLayout);
+        quickRows = new LinearLayout(this);
+        quickRows.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(quickRows, new LinearLayout.LayoutParams(-1, -2));
         flashButton = quickControl("⚡", "Flash", this::chooseFlash);
         depthButton = quickControl("ƒ", "Profundidad", this::showPortraitDepth);
         liveButton = quickControl("◎", "Live", this::chooseLive);
@@ -327,29 +334,17 @@ public final class CameraActivity extends ComponentActivity {
         levelButton = quickControl("⊖", "Nivelador", this::toggleLevel);
         formatButton = quickControl("JPEG", "Formato", this::chooseFormat);
         formatButton.setOnLongClickListener(view -> showFormatOnLongPress());
-        addQuickRow(panel, flashButton, liveButton, aspectButton);
-        addQuickRow(panel, timerButton, exposureButton, depthButton);
-        addQuickRow(panel, nightButton, formatButton, filterButton);
         hdrButton = quickControl("HDR", "HDR", this::chooseHdr);
-        addQuickRow(panel, gridButton, levelButton, hdrButton);
         ScrollView panelScroll = new ScrollView(this);
         panelScroll.addView(panel);
         panelScroll.setVerticalScrollBarEnabled(false);
         panelScroll.setBackground(CaptureUi.liquidGlass(this, false, true));
         quickPanel = new CameraGlassSurface(viewfinder, panelScroll, true);
+        quickPanel.dismissOnSwipe(panelScroll, this::hideQuickPanel);
         FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(landscape ? dp(360) : -1,
-                dp(380), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         bottom.setMargins(dp(8), dp(8), dp(8), dp(8));
         frame.addView(quickPanel, bottom);
-        frame.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-            if (b - t != oldB - oldT && b > t) {
-                int height = Math.max(1, Math.min(dp(410), b - t - dp(16)));
-                if (bottom.height != height) {
-                    bottom.height = height;
-                    quickPanel.setLayoutParams(bottom);
-                }
-            }
-        });
 
         permissionButton = CaptureUi.control(this, "Permitir cámara", view -> requestCamera());
         permissionButton.setVisibility(View.GONE);
@@ -358,6 +353,7 @@ public final class CameraActivity extends ComponentActivity {
         buildProStrip(landscape ? shell : screen);
 
         LinearLayout dock = new LinearLayout(this);
+        captureDock = dock;
         dock.setGravity(Gravity.CENTER);
         dock.setOrientation(LinearLayout.VERTICAL);
         dock.setPadding(dp(8), dp(8), dp(8), 0);
@@ -721,8 +717,13 @@ public final class CameraActivity extends ComponentActivity {
         topNight = addTopShortcut(shortcuts, R.drawable.glyph_night_off, "Activar modo Noche", this::toggleNight, tile);
         topFlash = addTopShortcut(shortcuts, R.drawable.glyph_flash_off, "Cambiar Flash", this::cycleQuickFlash, tile);
         topLive = addTopShortcut(shortcuts, R.drawable.glyph_live_off, "Activar Live", this::toggleLive, tile);
+        topLive.setOnLongClickListener(view -> {
+            chooseLive();
+            return true;
+        });
+        topLive.setTooltipText("Mantén pulsado para elegir el modo Live");
         topSettings = addTopShortcut(shortcuts, R.drawable.camera_settings, "Configuración", this::showSettings, tile);
-        renderTopExpansion();
+        renderTopExpansion(false);
         bar.addView(shortcuts, new LinearLayout.LayoutParams(-2, -2));
         return bar;
     }
@@ -738,19 +739,36 @@ public final class CameraActivity extends ComponentActivity {
 
     private void toggleTopBar() {
         if (!topExpand.isEnabled()) return;
-        android.transition.TransitionManager.endTransitions(topBar);
-        var transition = new android.transition.AutoTransition();
-        transition.setDuration(180);
-        android.transition.TransitionManager.beginDelayedTransition(topBar, transition);
+        boolean animated = android.animation.ValueAnimator.areAnimatorsEnabled();
+        if (animated) {
+            android.transition.TransitionManager.endTransitions(topBar);
+            var fade = new android.transition.Fade();
+            fade.addTarget(topAspect);
+            fade.addTarget(topNight);
+            var transition = new android.transition.TransitionSet()
+                    .setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER)
+                    .addTransition(new android.transition.ChangeBounds())
+                    .addTransition(fade)
+                    .setDuration(240)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
+            android.transition.TransitionManager.beginDelayedTransition(topBar, transition);
+        }
         topExpanded = !topExpanded;
-        renderTopExpansion();
+        renderTopExpansion(animated);
     }
 
-    private void renderTopExpansion() {
+    private void renderTopExpansion(boolean animated) {
         int visibility = topExpanded ? View.VISIBLE : View.GONE;
         topAspect.setVisibility(visibility);
         topNight.setVisibility(visibility);
-        topExpand.setRotation(topExpanded ? 180f : 0f);
+        float rotation = topExpanded ? 180f : 0f;
+        topExpand.animate().cancel();
+        if (animated) {
+            topExpand.animate().rotation(rotation).setDuration(240)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+        } else {
+            topExpand.setRotation(rotation);
+        }
         topExpand.setSelected(topExpanded);
         topExpand.setContentDescription(topExpanded ? "Contraer accesos" : "Expandir accesos");
     }
@@ -782,7 +800,8 @@ public final class CameraActivity extends ComponentActivity {
         closeProScale();
         focusExposure.hide();
         guides.hideFocusMarker();
-        quickPanel.reveal();
+        captureDock.setVisibility(View.GONE);
+        quickPanel.revealFromBottom();
         setControlsOpen(true);
     }
 
@@ -837,8 +856,8 @@ public final class CameraActivity extends ComponentActivity {
         String flashState = auto ? "automático" : flashOn ? "activado" : "desactivado";
         setTopState(topFlash, auto ? R.drawable.glyph_flash_auto
                 : glyphResource("⚡", flashOn), (video ? "Linterna" : "Flash") + " · " + flashState, flashEnabled);
-        String liveLabel = liveCapture != null ? "Desactivar Live" : liveRequested()
-                ? "Desactivar Live · el lente no admite captura simultánea" : "Activar Live";
+        String liveLabel = "Live · " + liveModeLabel();
+        if (liveRequested() && liveCapture == null) liveLabel += " · no disponible con este lente";
         setTopState(topLive, glyphResource("◎", liveCapture != null), liveLabel,
                 ready && captureMode == Mode.PHOTO);
         setTopState(topNight, glyphResource("☾", nightActive),
@@ -949,6 +968,36 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void updateQuickPanel(boolean canChange) {
+        if (quickRowsMode != captureMode) {
+            quickRowsMode = captureMode;
+            for (int i = 0; i < quickRows.getChildCount(); i++) {
+                ((LinearLayout) quickRows.getChildAt(i)).removeAllViews();
+            }
+            quickRows.removeAllViews();
+            switch (captureMode) {
+                case PHOTO -> {
+                    addQuickRow(quickRows, flashButton, liveButton, aspectButton);
+                    addQuickRow(quickRows, timerButton, exposureButton, filterButton);
+                    addQuickRow(quickRows, nightButton, formatButton, hdrButton);
+                    addQuickRow(quickRows, gridButton, levelButton);
+                }
+                case VIDEO -> {
+                    addQuickRow(quickRows, flashButton, exposureButton, filterButton);
+                    addQuickRow(quickRows, gridButton, formatButton, levelButton);
+                }
+                case PORTRAIT -> {
+                    addQuickRow(quickRows, flashButton, timerButton, exposureButton);
+                    addQuickRow(quickRows, filterButton, depthButton, aspectButton);
+                    addQuickRow(quickRows, gridButton, formatButton, levelButton);
+                }
+                case PRO -> {
+                    addQuickRow(quickRows, flashButton, timerButton, aspectButton);
+                    addQuickRow(quickRows, filterButton, formatButton, gridButton);
+                    addQuickRow(quickRows, levelButton);
+                }
+                case PANORAMA -> addQuickRow(quickRows, exposureButton, gridButton, filterButton);
+            }
+        }
         var prefs = CameraSettingsActivity.preferences(this);
         boolean photo = !isVideoMode();
         boolean ready = camera != null && canChange;
@@ -968,7 +1017,7 @@ public final class CameraActivity extends ComponentActivity {
                 ready && flash, activeFlash);
         styleShortcut(depthButton, "ƒ", "Profundidad", "Desenfoque de retrato",
                 ready && captureMode == Mode.PORTRAIT, portraitBlurEnabled());
-        styleShortcut(liveButton, "◎", "Live", liveCapture != null ? "Live activa" : "Opciones de Live",
+        styleShortcut(liveButton, "◎", "Live", "Live · " + liveModeLabel(),
                 ready && captureMode == Mode.PHOTO, liveCapture != null);
         styleShortcut(timerButton, timer == 0 ? "◷" : timer + " s", "Temporizador", "Temporizador",
                 canChange && (captureMode != Mode.PANORAMA), timer != 0);
@@ -984,7 +1033,7 @@ public final class CameraActivity extends ComponentActivity {
         styleShortcut(gridButton, gridGlyph(), "Cuadrícula", "Cuadrícula", canChange, grid);
         styleShortcut(levelButton, "⊖", "Nivelador", level ? "Desactivar nivelador" : "Activar nivelador",
                 canChange, level);
-        styleShortcut(formatButton, photo ? "JPEG" : "MP4", "Formato", "Formato de captura",
+        styleShortcut(formatButton, photo ? "JPEG" : activeVideoQuality + "\n" + (activeVideoFps > 0 ? activeVideoFps : "AUTO"), "Formato", "Formato de captura",
                 canChange && captureMode != Mode.PANORAMA, false);
         styleShortcut(hdrButton, "HDR", "Rango dinámico", "HDR · " + (hdrActive || videoHdrActive ? "activo" : "desactivado"),
                 ready && (captureMode == Mode.PHOTO || isVideoMode()), hdrActive || videoHdrActive);
@@ -1077,20 +1126,22 @@ public final class CameraActivity extends ComponentActivity {
 
     private void toggleLive() {
         hideQuickPanel();
-        setLiveEnabled(!liveRequested());
+        setLiveMode((liveMode() + 1) % 3);
     }
 
     private void chooseLive() {
         showOptions("Live", List.of(
-                        new CameraOptionPanel.Option("Desactivada", "No", R.drawable.glyph_live_off),
-                        new CameraOptionPanel.Option("Activada", "Sí", R.drawable.glyph_live_on)),
-                () -> liveRequested() ? 1 : 0, choice -> setLiveEnabled(choice == 1));
+                        new CameraOptionPanel.Option("Desactivado", "No", R.drawable.glyph_live_off),
+                        new CameraOptionPanel.Option("Automático", "Auto", R.drawable.glyph_live_on),
+                        new CameraOptionPanel.Option("Siempre activo", "Sí", R.drawable.glyph_live_on)),
+                this::liveMode, this::setLiveMode);
     }
 
-    private void setLiveEnabled(boolean enabled) {
+    private void setLiveMode(int mode) {
+        if (mode == liveMode()) return;
         var prefs = CameraSettingsActivity.preferences(this);
-        var editor = prefs.edit().putBoolean(CameraSettingsActivity.LIVE, enabled);
-        if (enabled) editor.putBoolean(NIGHT, false);
+        var editor = prefs.edit().putInt(CameraSettingsActivity.LIVE_MODE, mode);
+        if (mode != CameraSettingsActivity.LIVE_OFF) editor.putBoolean(NIGHT, false);
         editor.apply();
         refreshCamera();
     }
@@ -1100,7 +1151,7 @@ public final class CameraActivity extends ComponentActivity {
         var prefs = CameraSettingsActivity.preferences(this);
         boolean enabled = !prefs.getBoolean(NIGHT, false);
         var editor = prefs.edit().putBoolean(NIGHT, enabled);
-        if (enabled) editor.putBoolean(CameraSettingsActivity.LIVE, false);
+        if (enabled) editor.putInt(CameraSettingsActivity.LIVE_MODE, CameraSettingsActivity.LIVE_OFF);
         editor.apply();
         refreshCamera();
     }
@@ -1298,7 +1349,7 @@ public final class CameraActivity extends ComponentActivity {
                     }
                     var editor = prefs.edit().putInt(CameraSettingsActivity.HDR, value);
                     if (value == 1) {
-                        editor.putBoolean(CameraSettingsActivity.LIVE, false).putBoolean(NIGHT, false);
+                        editor.putInt(CameraSettingsActivity.LIVE_MODE, CameraSettingsActivity.LIVE_OFF).putBoolean(NIGHT, false);
                     }
                     editor.apply();
                     refreshCamera();
@@ -1474,18 +1525,27 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void selectMode(Mode option) {
-        if (captureMode != option) {
+        if (captureMode != option && canChangeModes()) {
             captureMode = option;
             hideQuickPanel();
             clearPanorama();
             if (hasPermission(Manifest.permission.CAMERA)) openCamera();
             else updateControls();
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                for (View control : new View[]{modeAction, shutter, topFormat}) {
+                    control.animate().cancel();
+                    control.setTranslationY(dp(6));
+                    control.animate().translationY(0f).setDuration(180)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                }
+            }
         }
     }
 
     private void hideQuickPanel() {
         if (!controlsBack.isEnabled()) return;
-        quickPanel.conceal();
+        quickPanel.slideAway();
+        captureDock.setVisibility(View.VISIBLE);
         optionPanel.setVisibility(View.GONE);
         optionSurface.conceal();
         filterPanel.setVisibility(View.GONE);
@@ -1502,8 +1562,20 @@ public final class CameraActivity extends ComponentActivity {
                 prefs.getBoolean(CameraSettingsActivity.LEVEL, false));
     }
 
+    private int liveMode() {
+        return CameraSettingsActivity.liveMode(CameraSettingsActivity.preferences(this));
+    }
+
+    private String liveModeLabel() {
+        return switch (liveMode()) {
+            case CameraSettingsActivity.LIVE_AUTO -> "Automático";
+            case CameraSettingsActivity.LIVE_ALWAYS -> "Siempre activo";
+            default -> "Desactivado";
+        };
+    }
+
     private boolean liveRequested() {
-        return CameraSettingsActivity.preferences(this).getBoolean(CameraSettingsActivity.LIVE, false);
+        return liveMode() != CameraSettingsActivity.LIVE_OFF;
     }
 
     private void showSettings() {
@@ -1634,6 +1706,7 @@ public final class CameraActivity extends ComponentActivity {
         imageCapture = null;
         videoCapture = null;
         liveCapture = null;
+        liveLightMeter = null;
         permissionButton.setVisibility(View.GONE);
         status.setText(R.string.camera_loading);
         updateControls();
@@ -1777,8 +1850,8 @@ public final class CameraActivity extends ComponentActivity {
                     }
                 }
             }
-            var automatic = newVideoCapture(quality, range, rotation, 0);
-            SessionConfig automaticSession = videoSession(preview, automatic, viewport, 0);
+            var automatic = newVideoCapture(quality, range, rotation);
+            SessionConfig automaticSession = videoSession(preview, automatic, viewport, null);
             videoRates = videoFrameRates(cameraInfo, automaticSession);
             boolean motoFallback = videoRates.isEmpty() && CameraHardware.isMotoG05()
                     && cameraInfo.getSupportedFrameRateRanges().contains(new android.util.Range<>(30, 30));
@@ -1788,9 +1861,15 @@ public final class CameraActivity extends ComponentActivity {
             VideoCapture<Recorder> capture = automatic;
             if (activeVideoFps > 0) {
                 try {
-                    if (motoFallback) capture = newVideoCapture(quality, range, rotation, activeVideoFps);
-                    int sessionFps = motoFallback ? 0 : activeVideoFps;
-                    camera = provider.bindToLifecycle(this, lens, videoSession(preview, capture, viewport, sessionFps));
+                    var fpsRange = videoExposureRange(cameraInfo, automaticSession, activeVideoFps);
+                    // Prefer a variable range so AE can use longer exposures in low light.
+                    // The Moto fallback advertises sensor FPS without validating the combined session.
+                    if (fpsRange == null && !motoFallback
+                            && !(CameraHardware.isMotoG05() && activeVideoFps == 30)) {
+                        fpsRange = new android.util.Range<>(activeVideoFps, activeVideoFps);
+                    }
+                    if (fpsRange == null) activeVideoFps = 0;
+                    camera = provider.bindToLifecycle(this, lens, videoSession(preview, capture, viewport, fpsRange));
                 } catch (IllegalArgumentException error) {
                     Log.w(TAG, "Video frame rate not supported for this session", error);
                     var available = new java.util.HashSet<>(videoRates);
@@ -1821,7 +1900,7 @@ public final class CameraActivity extends ComponentActivity {
                     .setTargetRotation(rotation);
             if (hdrActive && !hdrExtensionActive) CameraHardware.enableHdrScene(imageBuilder);
             ImageCapture capture = imageBuilder.build();
-            bindPhoto(lens, cases, capture, rotation, live);
+            bindPhoto(lens, cases, preview, capture, viewport, rotation, live);
             var depth = portraitControl();
             if (hardwarePortrait && depth == null) {
                 bindCamera(false, true);
@@ -1845,22 +1924,41 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private SessionConfig videoSession(Preview preview, VideoCapture<Recorder> capture, ViewPort viewport,
-                                       int fps) {
+                                       android.util.Range<Integer> fps) {
         var session = new SessionConfig.Builder(List.of(preview, capture));
         if (viewport != null) session.setViewPort(viewport);
         if (videoLook != null) session.addEffect(videoLook.effect);
-        if (fps > 0) session.setFrameRateRange(new android.util.Range<>(fps, fps));
+        if (fps != null) session.setFrameRateRange(fps);
+        CameraHardware.configureMotionExposure(session, !videoHdrActive, null);
         return session.build();
     }
 
     private static VideoCapture<Recorder> newVideoCapture(Quality quality, DynamicRange range,
-                                                          int rotation, int fps) {
+                                                          int rotation) {
         Recorder.Builder recorder = new Recorder.Builder();
         if (quality != null) recorder.setQualitySelector(QualitySelector.from(quality));
         var capture = new VideoCapture.Builder<>(recorder.build())
                 .setTargetRotation(rotation).setDynamicRange(range);
-        if (fps > 0) capture.setTargetFrameRate(new android.util.Range<>(fps, fps));
         return capture.build();
+    }
+
+    private static android.util.Range<Integer> videoExposureRange(androidx.camera.core.CameraInfo info,
+                                                                  SessionConfig config, int fps) {
+        try {
+            android.util.Range<Integer> selected = null;
+            int minimum = fps;
+            for (var range : info.getSupportedFrameRateRanges(config)) {
+                int lower = range.getLower();
+                if (range.getUpper() == fps && lower < minimum) {
+                    selected = range;
+                    minimum = lower;
+                }
+            }
+            return selected;
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Cannot query video exposure range", error);
+            return null;
+        }
     }
 
     private static java.util.Set<Integer> videoFrameRates(androidx.camera.core.CameraInfo info,
@@ -1873,25 +1971,46 @@ public final class CameraActivity extends ComponentActivity {
             supported = java.util.Set.of();
         }
         var rates = new java.util.HashSet<Integer>();
-        for (int fps : VideoQualityPanel.FRAME_RATES) {
-            if (supported.contains(new android.util.Range<>(fps, fps))) rates.add(fps);
+        for (var range : supported) {
+            int maximum = range.getUpper();
+            for (int fps : VideoQualityPanel.FRAME_RATES) {
+                if (maximum == fps) rates.add(fps);
+            }
         }
         return java.util.Set.copyOf(rates);
     }
 
-    private void bindPhoto(CameraSelector lens, UseCaseGroup.Builder cases, ImageCapture capture,
-                           int rotation, boolean live) {
+    private void bindPhoto(CameraSelector lens, UseCaseGroup.Builder cases, Preview preview,
+                           ImageCapture capture, ViewPort viewport, int rotation, boolean live) {
         UseCaseGroup photoGroup = cases.addUseCase(capture).build();
         if (live) {
-            var recorder = new Recorder.Builder().setQualitySelector(
-                    QualitySelector.fromOrderedList(java.util.Arrays.asList(Quality.HD, Quality.SD, Quality.FHD)));
-            var motion = VideoCapture.withOutput(recorder.build());
+            var motion = VideoCapture.withOutput(new Recorder.Builder().setQualitySelector(
+                    QualitySelector.fromOrderedList(List.of(Quality.HD, Quality.SD, Quality.FHD))).build());
             motion.setTargetRotation(rotation);
+            var meter = new LiveLightMeter();
+            var liveSession = new SessionConfig.Builder(List.of(preview, capture, motion));
+            if (viewport != null) liveSession.setViewPort(viewport);
+            CameraHardware.configureMotionExposure(liveSession, true,
+                    liveMode() == CameraSettingsActivity.LIVE_AUTO ? meter : null);
+            var automatic = liveSession.build();
+            var info = lens.filter(provider.getAvailableCameraInfos()).get(0);
+            var fpsRange = videoExposureRange(info, automatic, 30);
+            if (fpsRange == null) fpsRange = videoExposureRange(info, automatic, 24);
             try {
-                camera = provider.bindToLifecycle(this, lens, cases.addUseCase(motion).build());
+                if (fpsRange == null) {
+                    camera = provider.bindToLifecycle(this, lens, automatic);
+                } else {
+                    try {
+                        camera = provider.bindToLifecycle(this, lens, liveSession.setFrameRateRange(fpsRange).build());
+                    } catch (IllegalArgumentException error) {
+                        provider.unbindAll();
+                        camera = provider.bindToLifecycle(this, lens, automatic);
+                    }
+                }
                 imageCapture = capture;
                 liveCapture = motion;
-                status.setText("Foto · Live activa");
+                liveLightMeter = meter;
+                status.setText("Foto · Live " + liveModeLabel());
                 return;
             } catch (IllegalArgumentException error) {
                 provider.unbindAll();
@@ -1986,8 +2105,12 @@ public final class CameraActivity extends ComponentActivity {
                 recordVideo(hasAudio);
             }
         } else if (imageCapture != null) {
-            if (liveCapture != null) startLivePhoto();
-            else takePhoto(null);
+            if (liveCapture != null && (liveMode() == CameraSettingsActivity.LIVE_ALWAYS
+                    || liveLightMeter.hasEnoughLight())) {
+                startLivePhoto();
+            } else {
+                takePhoto(null);
+            }
         }
     }
 
