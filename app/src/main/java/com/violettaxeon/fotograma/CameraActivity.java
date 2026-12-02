@@ -386,21 +386,7 @@ public final class CameraActivity extends ComponentActivity {
         status.setMinHeight(dp(27));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         dock.addView(status, new LinearLayout.LayoutParams(-1, -2));
-        modeScroll = new HorizontalScrollView(this) {
-            @Override public void fling(int velocityX) {
-                // Settle on a mode when the finger is released.
-            }
-
-            @Override public boolean onTouchEvent(android.view.MotionEvent event) {
-                boolean handled = super.onTouchEvent(event);
-                if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
-                    settleMode();
-                } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL) {
-                    centerMode();
-                }
-                return handled;
-            }
-        };
+        modeScroll = new HorizontalScrollView(this);
         modeScroll.setHorizontalScrollBarEnabled(false);
         modeScroll.setFillViewport(true);
         LinearLayout modes = new LinearLayout(this);
@@ -954,22 +940,6 @@ public final class CameraActivity extends ComponentActivity {
             TextView current = modeButtons.get(captureMode);
             modeScroll.smoothScrollTo(current.getLeft() + (current.getWidth() - modeScroll.getWidth()) / 2, 0);
         });
-    }
-
-    private void settleMode() {
-        int center = modeScroll.getScrollX() + modeScroll.getWidth() / 2;
-        Mode closest = captureMode;
-        int distance = Integer.MAX_VALUE;
-        for (var entry : modeButtons.entrySet()) {
-            TextView button = entry.getValue();
-            int difference = Math.abs(button.getLeft() + button.getWidth() / 2 - center);
-            if (difference < distance) {
-                closest = entry.getKey();
-                distance = difference;
-            }
-        }
-        if (closest != captureMode && modeButtons.get(closest).isEnabled()) selectMode(closest);
-        else centerMode();
     }
 
     private void updateModeAction(boolean canChange) {
