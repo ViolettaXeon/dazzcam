@@ -127,6 +127,8 @@ public final class CameraActivity extends ComponentActivity {
             });
     private TextView filterButton;
     private TextView gallery;
+    private File thumbnailSource;
+    private TextView hdrButton;
     private TextView switchLens;
     private TextView permissionButton;
     private ViewfinderGuides guides;
@@ -193,6 +195,7 @@ public final class CameraActivity extends ComponentActivity {
     protected void onResume() {
         super.onResume();
         if (guides != null) {
+            refreshGalleryThumbnail();
             guides.resume();
             refreshLocation();
         }
@@ -291,7 +294,9 @@ public final class CameraActivity extends ComponentActivity {
         addQuickRow(panel, flashButton, depthButton, liveButton);
         addQuickRow(panel, timerButton, exposureButton, filterButton);
         addQuickRow(panel, aspectButton, nightButton, gridButton);
-        addQuickRow(panel, levelButton, formatButton, proButton);
+        hdrButton = quickControl("HDR", "Rango dinámico", this::toggleHdr);
+        addQuickRow(panel, levelButton, formatButton, hdrButton);
+        panel.addView(proButton, new LinearLayout.LayoutParams(-1, -2));
         panel.addView(CaptureUi.control(this, "Configuración completa", view -> showSettings()),
                 new LinearLayout.LayoutParams(-1, -2));
         ScrollView panelScroll = new ScrollView(this);
@@ -336,10 +341,10 @@ public final class CameraActivity extends ComponentActivity {
         switchLens.setContentDescription("Cambiar cámara");
         for (TextView side : new TextView[]{gallery, switchLens}) {
             side.setPadding(0, 0, 0, 0);
-            side.setTextSize(25);
-            side.setBackground(CaptureUi.rounded(this, 0xff233036, 0xff526363, 28));
+            side.setTextSize(22);
+            side.setBackground(CaptureUi.rounded(this, 0xff253437, 0xff415656, 24));
         }
-        int sideSize = dp(48);
+        int sideSize = dp(46);
         modeAction = CaptureUi.control(this, "", view -> runModeAction());
         modeAction.setPadding(0, 0, 0, 0);
         modeAction.setTextSize(23);
@@ -353,7 +358,7 @@ public final class CameraActivity extends ComponentActivity {
         controls.addView(shutter, new FrameLayout.LayoutParams(shutterSize, shutterSize, Gravity.CENTER));
 
         status = CaptureUi.label(this, getString(R.string.camera_loading), 13, CaptureUi.MUTED);
-        status.setMinHeight(dp(38));
+        status.setMinHeight(dp(27));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         dock.addView(status, new LinearLayout.LayoutParams(-1, -2));
         modeScroll = new HorizontalScrollView(this) {
@@ -375,24 +380,34 @@ public final class CameraActivity extends ComponentActivity {
         modeScroll.setFillViewport(true);
         LinearLayout modes = new LinearLayout(this);
         modes.setGravity(Gravity.CENTER);
-        modeScroll.setBackground(CaptureUi.rounded(this, 0xff182226, 0xff33464a, 26));
-        modes.setPadding(dp(8), dp(3), dp(8), dp(3));
+        modeScroll.setBackground(CaptureUi.rounded(this, 0xff172125, 0xff344b50, 24));
+        modeScroll.setClipToOutline(true);
+        modes.setPadding(0, dp(2), 0, dp(2));
         modeScroll.setHorizontalFadingEdgeEnabled(true);
-        modeScroll.setFadingEdgeLength(dp(12));
+        modeScroll.setFadingEdgeLength(dp(10));
         modeScroll.addView(modes);
         for (Mode option : Mode.values()) {
             TextView button = CaptureUi.control(this, option.label, view -> selectMode(option));
             button.setText(option.label.toUpperCase(java.util.Locale.ROOT));
-            button.setMinWidth(dp(80));
-            button.setLetterSpacing(0.045f);
+            button.setMinHeight(dp(42));
+            button.setTextSize(11);
+            button.setMaxLines(1);
+            button.setPadding(dp(2), 0, dp(2), 0);
+            button.setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1,
+                    android.util.TypedValue.COMPLEX_UNIT_SP);
+            button.setLetterSpacing(0.025f);
             modeButtons.put(option, button);
             modes.addView(button);
         }
         modeScroll.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-            if (r - l != oldR - oldL) {
-                modes.setPadding(Math.max(dp(8), (modeScroll.getWidth() - modeButtons.get(Mode.PORTRAIT).getWidth()) / 2),
-                        dp(3), Math.max(dp(8), (modeScroll.getWidth() - modeButtons.get(Mode.PANORAMA).getWidth()) / 2),
-                        dp(3));
+            int width = r - l;
+            if (width != oldR - oldL && width > 0) {
+                int slot = width / 3;
+                for (TextView button : modeButtons.values()) {
+                    button.setLayoutParams(new LinearLayout.LayoutParams(slot, dp(44)));
+                }
+                int edge = (width - slot) / 2;
+                modes.setPadding(edge, dp(2), edge, dp(2));
                 centerMode();
             }
         });
@@ -407,8 +422,13 @@ public final class CameraActivity extends ComponentActivity {
         strip.setMarginEnd(dp(8));
         modeDock.addView(modeScroll, strip);
         modeDock.addView(switchLens, new LinearLayout.LayoutParams(sideSize, sideSize));
-        shell.addView(modeDock, new LinearLayout.LayoutParams(-1, -2));
+        modeDock.setPadding(0, dp(3), 0, 0);
+        int modeDockWidth = getResources().getConfiguration().screenWidthDp > 400 ? dp(368) : -1;
+        var dockLayout = new LinearLayout.LayoutParams(modeDockWidth, -2);
+        dockLayout.gravity = Gravity.CENTER_HORIZONTAL;
+        shell.addView(modeDock, dockLayout);
         setContentView(shell);
+        refreshGalleryThumbnail();
         updateControls();
     }
 
@@ -421,7 +441,7 @@ public final class CameraActivity extends ComponentActivity {
             button.setSelected(selected);
             button.setEnabled(canChange);
             button.setTextColor(selected ? CaptureUi.MINT : CaptureUi.MUTED);
-            button.setBackground(selected ? CaptureUi.rounded(this, 0xff263a3f, 0xff6e9294, 24) : null);
+            button.setBackground(selected ? CaptureUi.rounded(this, 0xff30484c, 0xff6b9894, 22) : null);
         }
         if (centeredMode != captureMode) {
             centeredMode = captureMode;
@@ -535,7 +555,54 @@ public final class CameraActivity extends ComponentActivity {
         styleShortcut(formatButton, photo ? "JPEG" : "MP4", "Formato", "Formato de captura",
                 canChange && captureMode != Mode.PANORAMA, false);
         styleShortcut(proButton, "±", "Pro", "Controles Pro", ready && captureMode == Mode.PRO, false);
-        proButton.setVisibility(captureMode == Mode.PRO ? View.VISIBLE : View.INVISIBLE);
+        proButton.setVisibility(captureMode == Mode.PRO ? View.VISIBLE : View.GONE);
+        boolean canSetHdr = photo ? captureMode == Mode.PHOTO && hdrAvailable && !liveRequested() && !nightActive
+                : videoHdrAvailable && videoFilter == CaptureFilter.ORIGINAL;
+        styleShortcut(hdrButton, "HDR", "Rango dinámico", "HDR · " + (hdrActive || videoHdrActive ? "activo" : "desactivado"),
+                ready && canSetHdr, hdrActive || videoHdrActive);
+    }
+
+    private void toggleHdr() {
+        var prefs = CameraSettingsActivity.preferences(this);
+        String key = isVideoMode() ? CameraSettingsActivity.VIDEO_HDR : CameraSettingsActivity.HDR;
+        prefs.edit().putInt(key, prefs.getInt(key, 0) == 0 ? 1 : 0).apply();
+        rebindAfterShortcut();
+    }
+
+    private void refreshGalleryThumbnail() {
+        if (gallery == null) return;
+        File previous = thumbnailSource;
+        PHOTO_WORKER.execute(() -> {
+            File[] items = library.list();
+            File latest = items.length == 0 ? null : items[0];
+            if (java.util.Objects.equals(previous, latest)) return;
+            android.graphics.Bitmap image = null;
+            if (latest != null) {
+                try {
+                    var size = new android.util.Size(96, 96);
+                    image = PrivateLibrary.isVideo(latest)
+                            ? android.media.ThumbnailUtils.createVideoThumbnail(latest, size, null)
+                            : android.media.ThumbnailUtils.createImageThumbnail(latest, size, null);
+                } catch (IOException | RuntimeException error) {
+                    Log.w(TAG, "Gallery thumbnail unavailable", error);
+                }
+            }
+            android.graphics.Bitmap thumbnail = image;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                thumbnailSource = latest;
+                if (thumbnail == null) {
+                    gallery.setText("▧");
+                    gallery.setBackground(CaptureUi.rounded(this, 0xff253437, 0xff415656, 24));
+                } else {
+                    var cropped = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(
+                            getResources(), thumbnail);
+                    cropped.setCircular(true);
+                    gallery.setBackground(cropped);
+                    gallery.setText("");
+                }
+            });
+        });
     }
 
     private boolean photoFlashAvailable() {
@@ -1563,6 +1630,7 @@ public final class CameraActivity extends ComponentActivity {
         busy = false;
         if (!isDestroyed()) {
             status.setText(message);
+            refreshGalleryThumbnail();
             updateControls();
         }
     }
