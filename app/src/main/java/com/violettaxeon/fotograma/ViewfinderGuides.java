@@ -75,7 +75,7 @@ final class ViewfinderGuides extends View implements SensorEventListener {
             }
         }
         if (level && Float.isFinite(roll)) {
-            paint.setColor(Math.abs(roll) < 2f ? CaptureUi.MINT : 0xfff6f2ed);
+            paint.setColor(Math.abs(roll) < 2f ? CaptureUi.accent(getContext()) : 0xfff6f2ed);
             paint.setStrokeWidth(CaptureUi.dp(getContext(), 2));
             canvas.save();
             canvas.translate(getWidth() / 2f, getHeight() / 2f);

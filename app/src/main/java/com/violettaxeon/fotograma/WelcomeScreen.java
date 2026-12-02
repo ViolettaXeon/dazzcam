@@ -18,7 +18,7 @@ final class WelcomeScreen extends LinearLayout {
     WelcomeScreen(Context context, Runnable onContinue) {
         super(context);
         setOrientation(VERTICAL);
-        setBackgroundColor(CaptureUi.BASE);
+        setBackgroundColor(CaptureUi.base(getContext()));
         CaptureUi.fitSystemBars(this, 18);
 
         ScrollView scroll = new ScrollView(context);
@@ -35,7 +35,7 @@ final class WelcomeScreen extends LinearLayout {
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         content.addView(icon, new LayoutParams(dp(56), dp(56)));
 
-        TextView title = text(R.string.welcome_title, 30, CaptureUi.TEXT, true);
+        TextView title = text(R.string.welcome_title, 30, CaptureUi.text(getContext()), true);
         LayoutParams titleLayout = new LayoutParams(-1, -2);
         titleLayout.topMargin = dp(12);
         titleLayout.bottomMargin = dp(18);
@@ -51,10 +51,10 @@ final class WelcomeScreen extends LinearLayout {
                     onContinue.run();
                 });
         action.setTextSize(16);
-        action.setTextColor(CaptureUi.BASE);
+        action.setTextColor(CaptureUi.base(getContext()));
         action.setMinHeight(dp(54));
-        action.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30101518),
-                CaptureUi.rounded(context, CaptureUi.MINT, Color.TRANSPARENT, 20), null));
+        action.setBackground(new RippleDrawable(ColorStateList.valueOf(CaptureUi.withAlpha(CaptureUi.base(context), 0x30)),
+                CaptureUi.rounded(context, CaptureUi.accent(getContext()), Color.TRANSPARENT, 20), null));
         LayoutParams actionLayout = new LayoutParams(-1, -2);
         actionLayout.topMargin = dp(10);
         addView(action, actionLayout);
@@ -64,10 +64,10 @@ final class WelcomeScreen extends LinearLayout {
         LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(VERTICAL);
         card.setPadding(dp(15), dp(12), dp(15), dp(12));
-        card.setBackground(CaptureUi.rounded(getContext(), 0xff1a2226, 0xff34454a, 18));
+        card.setBackground(CaptureUi.rounded(getContext(), CaptureUi.surface(getContext()), CaptureUi.outline(getContext()), 18));
 
-        card.addView(text(title, 17, CaptureUi.MINT, true), new LayoutParams(-1, -2));
-        TextView body = text(description, 15, CaptureUi.TEXT, false);
+        card.addView(text(title, 17, CaptureUi.accent(getContext()), true), new LayoutParams(-1, -2));
+        TextView body = text(description, 15, CaptureUi.text(getContext()), false);
         body.setLineSpacing(dp(3), 1f);
         LayoutParams bodyLayout = new LayoutParams(-1, -2);
         bodyLayout.topMargin = dp(5);

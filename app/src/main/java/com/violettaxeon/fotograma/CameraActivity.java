@@ -217,7 +217,7 @@ public final class CameraActivity extends ComponentActivity {
         boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackgroundColor(CaptureUi.BASE);
+        shell.setBackgroundColor(CaptureUi.base(this));
         CaptureUi.fitSystemBars(shell, 10);
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -230,7 +230,7 @@ public final class CameraActivity extends ComponentActivity {
         shell.addView(screen, new LinearLayout.LayoutParams(-1, 0, 1));
 
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackground(CaptureUi.rounded(this, 0xff192525, Color.TRANSPARENT, 26));
+        frame.setBackground(CaptureUi.rounded(this, CaptureUi.surface(this), Color.TRANSPARENT, 26));
         frame.setClipToOutline(true);
         screen.addView(frame, new LinearLayout.LayoutParams(landscape ? 0 : -1, landscape ? -1 : 0, 1));
 
@@ -303,7 +303,7 @@ public final class CameraActivity extends ComponentActivity {
         panelScroll.addView(panel);
         panelScroll.setBackground(CaptureUi.liquidGlass(this, false, true));
         FrameLayout panelSurface = new FrameLayout(this);
-        panelSurface.setBackground(CaptureUi.rounded(this, 0xff192627, Color.TRANSPARENT, 25));
+        panelSurface.setBackground(CaptureUi.rounded(this, CaptureUi.surface(this), Color.TRANSPARENT, 25));
         panelSurface.setClipToOutline(true);
         if (Build.VERSION.SDK_INT >= 33) {
             panelSurface.setBackground(CaptureUi.rounded(this, Color.TRANSPARENT, Color.TRANSPARENT, 25));
@@ -342,7 +342,7 @@ public final class CameraActivity extends ComponentActivity {
         for (TextView side : new TextView[]{gallery, switchLens}) {
             side.setPadding(0, 0, 0, 0);
             side.setTextSize(22);
-            side.setBackground(CaptureUi.rounded(this, 0xff253437, 0xff415656, 24));
+            side.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this), CaptureUi.outline(this), 24));
         }
         int sideSize = dp(46);
         modeAction = CaptureUi.control(this, "", view -> runModeAction());
@@ -357,7 +357,7 @@ public final class CameraActivity extends ComponentActivity {
         shutter.setPadding(0, 0, 0, 0);
         controls.addView(shutter, new FrameLayout.LayoutParams(shutterSize, shutterSize, Gravity.CENTER));
 
-        status = CaptureUi.label(this, getString(R.string.camera_loading), 13, CaptureUi.MUTED);
+        status = CaptureUi.label(this, getString(R.string.camera_loading), 13, CaptureUi.muted(this));
         status.setMinHeight(dp(27));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         dock.addView(status, new LinearLayout.LayoutParams(-1, -2));
@@ -380,7 +380,7 @@ public final class CameraActivity extends ComponentActivity {
         modeScroll.setFillViewport(true);
         LinearLayout modes = new LinearLayout(this);
         modes.setGravity(Gravity.CENTER);
-        modeScroll.setBackground(CaptureUi.rounded(this, 0xff172125, 0xff344b50, 24));
+        modeScroll.setBackground(CaptureUi.rounded(this, CaptureUi.surface(this), CaptureUi.outline(this), 24));
         modeScroll.setClipToOutline(true);
         modes.setPadding(0, dp(2), 0, dp(2));
         modeScroll.setHorizontalFadingEdgeEnabled(true);
@@ -440,8 +440,8 @@ public final class CameraActivity extends ComponentActivity {
             TextView button = entry.getValue();
             button.setSelected(selected);
             button.setEnabled(canChange);
-            button.setTextColor(selected ? CaptureUi.MINT : CaptureUi.MUTED);
-            button.setBackground(selected ? CaptureUi.rounded(this, 0xff30484c, 0xff6b9894, 22) : null);
+            button.setTextColor(selected ? CaptureUi.accent(this) : CaptureUi.muted(this));
+            button.setBackground(selected ? CaptureUi.rounded(this, CaptureUi.selected(this), CaptureUi.accent(this), 22) : null);
         }
         if (centeredMode != captureMode) {
             centeredMode = captureMode;
@@ -467,11 +467,11 @@ public final class CameraActivity extends ComponentActivity {
         shutter.setContentDescription(countdown > 0 ? "Cancelar temporizador"
                 : recording != null ? "Detener grabación"
                 : isVideoMode() ? "Grabar video" : getString(R.string.capture));
-        int fill = recording != null ? 0xfff15d62 : isVideoMode() ? 0xffff9fa4 : 0xfff1f8f5;
+        int fill = recording != null ? 0xfff15d62 : isVideoMode() ? 0xffff9fa4 : CaptureUi.text(this);
         var core = new android.graphics.drawable.InsetDrawable(
                 CaptureUi.rounded(this, fill, Color.TRANSPARENT, 64), dp(5));
         shutter.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                CaptureUi.rounded(this, 0xff172023, 0xffc5e0da, 64), core}));
+                CaptureUi.rounded(this, CaptureUi.base(this), CaptureUi.muted(this), 64), core}));
         shutter.setAlpha(shutter.isEnabled() ? 1f : 0.43f);
     }
 
@@ -511,9 +511,9 @@ public final class CameraActivity extends ComponentActivity {
         button.setContentDescription(description);
         button.setEnabled(available);
         button.setAlpha(available ? 1f : 0.46f);
-        button.setTextColor(active ? CaptureUi.MINT : CaptureUi.TEXT);
-        button.setBackground(CaptureUi.rounded(this, active ? 0xcf284441 : 0xa019252b,
-                active ? 0xff88c1b8 : 0x777c9a9c, 16));
+        button.setTextColor(active ? CaptureUi.accent(this) : CaptureUi.text(this));
+        button.setBackground(CaptureUi.rounded(this, CaptureUi.withAlpha(active ? CaptureUi.selected(this) : CaptureUi.surface(this), active ? 0xcf : 0xa0),
+                active ? CaptureUi.accent(this) : CaptureUi.withAlpha(CaptureUi.outline(this), 0x77), 16));
     }
 
     private void updateQuickPanel(boolean canChange) {
@@ -593,7 +593,7 @@ public final class CameraActivity extends ComponentActivity {
                 thumbnailSource = latest;
                 if (thumbnail == null) {
                     gallery.setText("▧");
-                    gallery.setBackground(CaptureUi.rounded(this, 0xff253437, 0xff415656, 24));
+                    gallery.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this), CaptureUi.outline(this), 24));
                 } else {
                     var cropped = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(
                             getResources(), thumbnail);
@@ -784,9 +784,9 @@ public final class CameraActivity extends ComponentActivity {
             default -> level ? "Desactivar nivelador" : "Activar nivelador";
         });
         boolean highlighted = recordingPaused || ((captureMode == Mode.PHOTO || captureMode == Mode.PRO) && level);
-        modeAction.setTextColor(highlighted ? CaptureUi.MINT : CaptureUi.TEXT);
-        modeAction.setBackground(CaptureUi.rounded(this, 0xff233036,
-                highlighted ? CaptureUi.MINT : 0xff526363, 28));
+        modeAction.setTextColor(highlighted ? CaptureUi.accent(this) : CaptureUi.text(this));
+        modeAction.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this),
+                highlighted ? CaptureUi.accent(this) : CaptureUi.outline(this), 28));
         modeAction.setAlpha(modeAction.isEnabled() ? 1f : 0.45f);
     }
 
@@ -875,7 +875,7 @@ public final class CameraActivity extends ComponentActivity {
             icon.setContentDescription(description);
             cameraIndicators.addView(icon, new LinearLayout.LayoutParams(dp(30), dp(32)));
         } else {
-            TextView indicator = CaptureUi.label(this, glyph, 12, highlighted ? CaptureUi.MINT : CaptureUi.TEXT);
+            TextView indicator = CaptureUi.label(this, glyph, 12, highlighted ? CaptureUi.accent(this) : CaptureUi.text(this));
             indicator.setContentDescription(description);
             indicator.setMinWidth(dp(34));
             indicator.setMinHeight(dp(32));

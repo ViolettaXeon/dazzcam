@@ -80,14 +80,14 @@ public final class LibraryActivity extends ComponentActivity {
     private LinearLayout screen(String title, String backLabel) {
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
-        screen.setBackgroundColor(CaptureUi.BASE);
+        screen.setBackgroundColor(CaptureUi.base(this));
         CaptureUi.fitSystemBars(screen, 12);
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = CaptureUi.control(this, backLabel, view -> navigateBack());
         header.addView(back);
-        TextView heading = CaptureUi.label(this, title, 22, CaptureUi.TEXT);
+        TextView heading = CaptureUi.label(this, title, 22, CaptureUi.text(this));
         heading.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         LinearLayout.LayoutParams titleLayout = new LinearLayout.LayoutParams(0, -2, 1);
         titleLayout.setMarginStart(dp(14));
@@ -105,7 +105,7 @@ public final class LibraryActivity extends ComponentActivity {
         File[] captures = library.list();
         if (captures.length == 0) {
             TextView empty = CaptureUi.label(this, "Aquí verás las fotos y videos que captures.",
-                    16, CaptureUi.MUTED);
+                    16, CaptureUi.muted(this));
             screen.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
         } else {
             GridView grid = new GridView(this);
@@ -323,13 +323,13 @@ public final class LibraryActivity extends ComponentActivity {
         CaptureTile() {
             super(LibraryActivity.this);
             setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, dp(112)));
-            setBackground(CaptureUi.rounded(LibraryActivity.this, 0xff20302e, Color.TRANSPARENT, 14));
+            setBackground(CaptureUi.rounded(LibraryActivity.this, CaptureUi.surface(LibraryActivity.this), Color.TRANSPARENT, 14));
             setClipToOutline(true);
             image = new ImageView(LibraryActivity.this);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             addView(image, new FrameLayout.LayoutParams(-1, -1));
             badge = CaptureUi.label(LibraryActivity.this, "▶", 18, Color.WHITE);
-            badge.setBackgroundColor(0x990e1717);
+            badge.setBackgroundColor(CaptureUi.withAlpha(CaptureUi.base(LibraryActivity.this), 0x99));
             FrameLayout.LayoutParams badgeLayout = new FrameLayout.LayoutParams(dp(32), dp(28),
                     Gravity.BOTTOM | Gravity.END);
             addView(badge, badgeLayout);

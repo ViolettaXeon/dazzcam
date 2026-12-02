@@ -34,9 +34,9 @@ public final class CameraSettingsActivity extends ComponentActivity {
         var prefs = preferences(this);
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
-        screen.setBackgroundColor(CaptureUi.BASE);
+        screen.setBackgroundColor(CaptureUi.base(this));
         CaptureUi.fitSystemBars(screen, 16);
-        var title = CaptureUi.label(this, "Configuración", 28, CaptureUi.TEXT);
+        var title = CaptureUi.label(this, "Configuración", 28, CaptureUi.text(this));
         title.setGravity(Gravity.START);
         screen.addView(title);
         ScrollView scroll = new ScrollView(this);
@@ -79,7 +79,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
     }
 
     private Spinner option(LinearLayout parent, String heading, int value, String... options) {
-        var label = CaptureUi.label(this, heading, 15, CaptureUi.MINT);
+        var label = CaptureUi.label(this, heading, 15, CaptureUi.accent(this));
         label.setGravity(Gravity.START);
         label.setPadding(0, CaptureUi.dp(this, 16), 0, 0);
         parent.addView(label);
@@ -95,7 +95,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
     private Switch toggle(LinearLayout parent, String label, boolean checked) {
         Switch toggle = new Switch(this);
         toggle.setText(label);
-        toggle.setTextColor(CaptureUi.TEXT);
+        toggle.setTextColor(CaptureUi.text(this));
         toggle.setChecked(checked);
         toggle.setMinHeight(CaptureUi.dp(this, 52));
         parent.addView(toggle, new LinearLayout.LayoutParams(-1, -2));

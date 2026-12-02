@@ -53,7 +53,7 @@ final class ProControls {
             timeControl = slider(fields, 100, shutter, value -> String.format(Locale.ROOT,
                     "Obturación manual · %.1f ms", exposureTime(time, value) / 1_000_000.0));
         } else {
-            fields.addView(CaptureUi.label(context, "ISO y obturación manuales no disponibles", 14, CaptureUi.MUTED));
+            fields.addView(CaptureUi.label(context, "ISO y obturación manuales no disponibles", 14, CaptureUi.muted(context)));
         }
         var exposure = camera.getCameraInfo().getExposureState();
         var range = exposure.getExposureCompensationRange();
@@ -96,7 +96,7 @@ final class ProControls {
         focus.setText(canFocus ? "Bloquear enfoque automático después de tocar el visor"
                 : "Este lente tiene enfoque fijo");
         focus.setEnabled(canFocus);
-        focus.setTextColor(CaptureUi.TEXT);
+        focus.setTextColor(CaptureUi.text(context));
         focus.setChecked(canFocus && lockFocus);
         fields.addView(focus);
 
@@ -154,7 +154,7 @@ final class ProControls {
 
     private static SeekBar slider(LinearLayout parent, int max, int progress, IntFunction<String> name) {
         Context context = parent.getContext();
-        var label = CaptureUi.label(context, name.apply(progress), 14, CaptureUi.TEXT);
+        var label = CaptureUi.label(context, name.apply(progress), 14, CaptureUi.text(context));
         parent.addView(label);
         SeekBar bar = new SeekBar(context);
         bar.setMax(max);

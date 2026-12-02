@@ -22,7 +22,6 @@ public final class FilterActivity extends ComponentActivity {
     static final String EXTRA_FILTER = "selected_filter";
     static final String EXTRA_VIDEO = "video_filters";
     private static final int GAP = 12;
-    private static final int BACKGROUND = 0xff101418;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -31,13 +30,13 @@ public final class FilterActivity extends ComponentActivity {
 
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
-        screen.setBackgroundColor(BACKGROUND);
+        screen.setBackgroundColor(CaptureUi.base(this));
         CaptureUi.fitSystemBars(screen, 16);
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(CaptureUi.control(this, getString(R.string.filter_back), view -> finish()));
-        TextView title = CaptureUi.label(this, getString(R.string.filter_title), 29, CaptureUi.TEXT);
+        TextView title = CaptureUi.label(this, getString(R.string.filter_title), 29, CaptureUi.text(this));
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         ViewCompat.setAccessibilityHeading(title, true);
@@ -57,7 +56,7 @@ public final class FilterActivity extends ComponentActivity {
         boolean video = getIntent().getBooleanExtra(EXTRA_VIDEO, false);
         TextView section = CaptureUi.label(this, getString(video ? R.string.filter_video_section
                 : R.string.filter_photo_section),
-                13, CaptureUi.MUTED);
+                13, CaptureUi.muted(this));
         section.setGravity(Gravity.START);
         section.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         section.setLetterSpacing(0.12f);
@@ -97,9 +96,9 @@ public final class FilterActivity extends ComponentActivity {
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
         tile.setPadding(dp(10), dp(10), dp(10), dp(13));
-        tile.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30b6f2db),
-                CaptureUi.rounded(this, selected ? 0xff1e302d : 0xff191f23,
-                        selected ? CaptureUi.MINT : 0xff364249, 23), null));
+        tile.setBackground(new RippleDrawable(ColorStateList.valueOf(CaptureUi.withAlpha(CaptureUi.accent(this), 0x30)),
+                CaptureUi.rounded(this, selected ? CaptureUi.selected(this) : CaptureUi.surface(this),
+                        selected ? CaptureUi.accent(this) : CaptureUi.outline(this), 23), null));
         tile.setFocusable(true);
         tile.setSelected(selected);
         tile.setContentDescription(filter.label);
@@ -115,17 +114,17 @@ public final class FilterActivity extends ComponentActivity {
         art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(art, new LinearLayout.LayoutParams(-1, dp(88)));
 
-        TextView label = CaptureUi.label(this, filter.label, 15, CaptureUi.TEXT);
+        TextView label = CaptureUi.label(this, filter.label, 15, CaptureUi.text(this));
         label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(label, new LinearLayout.LayoutParams(-1, -2));
 
         TextView marker = CaptureUi.label(this, selected ? "✓" : "", 16,
-                selected ? BACKGROUND : CaptureUi.MINT);
+                selected ? CaptureUi.base(this) : CaptureUi.accent(this));
         marker.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         marker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        marker.setBackground(CaptureUi.rounded(this, selected ? CaptureUi.MINT : Color.TRANSPARENT,
-                selected ? CaptureUi.MINT : 0xff62716f, 20));
+        marker.setBackground(CaptureUi.rounded(this, selected ? CaptureUi.accent(this) : Color.TRANSPARENT,
+                selected ? CaptureUi.accent(this) : CaptureUi.outline(this), 20));
         LinearLayout.LayoutParams markerLayout = new LinearLayout.LayoutParams(dp(26), dp(26));
         markerLayout.topMargin = dp(10);
         tile.addView(marker, markerLayout);

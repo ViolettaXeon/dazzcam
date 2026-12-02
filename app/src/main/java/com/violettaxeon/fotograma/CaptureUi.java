@@ -14,12 +14,20 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 final class CaptureUi {
-    static final int BASE = 0xff101518;
-    static final int TEXT = 0xffeff7f3;
-    static final int MUTED = 0xffacbfba;
-    static final int MINT = 0xffb6f2db;
-
     private CaptureUi() {}
+
+    static int base(Context context) { return context.getColor(R.color.ui_background); }
+    static int surface(Context context) { return context.getColor(R.color.ui_surface); }
+    static int raised(Context context) { return context.getColor(R.color.ui_surface_raised); }
+    static int text(Context context) { return context.getColor(R.color.ui_text); }
+    static int muted(Context context) { return context.getColor(R.color.ui_muted); }
+    static int outline(Context context) { return context.getColor(R.color.ui_outline); }
+    static int accent(Context context) { return context.getColor(R.color.ui_accent); }
+    static int selected(Context context) { return context.getColor(R.color.ui_accent_container); }
+
+    static int withAlpha(int color, int alpha) {
+        return androidx.core.graphics.ColorUtils.setAlphaComponent(color, alpha);
+    }
 
     static int dp(Context context, int value) {
         return Math.round(context.getResources().getDisplayMetrics().density * value);
@@ -55,25 +63,25 @@ final class CaptureUi {
     }
 
     static GradientDrawable liquidGlass(Context context, boolean active, boolean panel) {
-        int[] colors = panel ? new int[]{0xb03a5257, 0x9a151e26, 0xc517272b}
-                : active ? new int[]{0xe2c7f9e9, 0xba78d6bf, 0xe2b7f4df}
-                : new int[]{0xc275949a, 0x94222c37, 0xc6324e56};
+        int highlight = active ? accent(context) : muted(context);
+        int[] colors = panel ? new int[]{withAlpha(raised(context), 0xb0),
+                withAlpha(base(context), 0x9a), withAlpha(surface(context), 0xc5)}
+                : new int[]{withAlpha(highlight, 0x55),
+                withAlpha(active ? selected(context) : surface(context), 0xba),
+                withAlpha(raised(context), 0xc6)};
         GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
         glass.setCornerRadius(dp(context, panel ? 25 : 22));
-        glass.setStroke(dp(context, 1), active ? 0xffd3fff3 : 0x9bc9e8e5);
+        glass.setStroke(dp(context, 1), withAlpha(highlight, active ? 0xff : 0x9b));
         return glass;
     }
 
     static TextView control(Context context, CharSequence text, View.OnClickListener action) {
-        TextView button = label(context, text, 13, TEXT);
+        TextView button = label(context, text, 13, text(context));
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setMinHeight(dp(context, 48));
         button.setPadding(dp(context, 13), 0, dp(context, 13), 0);
-        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0x66758d90, 0xba253035});
-        glass.setCornerRadius(dp(context, 22));
-        glass.setStroke(dp(context, 1), 0x74d2e1dd);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x38b6f2db), glass, null));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(withAlpha(accent(context), 0x38)),
+                liquidGlass(context, false, false), null));
         button.setOnClickListener(action);
         button.setFocusable(true);
         ViewCompat.setAccessibilityDelegate(button, new androidx.core.view.AccessibilityDelegateCompat() {
