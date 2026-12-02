@@ -476,10 +476,18 @@ public final class CameraActivity extends ComponentActivity {
 
     private void styleShortcut(TextView button, String glyph, String label, String description,
                                boolean available, boolean active) {
-        var text = new android.text.SpannableString(glyph + "\n" + label);
-        text.setSpan(new android.text.style.RelativeSizeSpan(1.48f), 0, glyph.length(),
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        button.setText(text);
+        int artwork = glyphResource(glyph, active);
+        if (artwork != 0) {
+            setGlyph(button, artwork, 25);
+            button.setCompoundDrawablePadding(dp(5));
+            button.setText(label);
+        } else {
+            setGlyph(button, 0, 25);
+            var text = new android.text.SpannableString(glyph + "\n" + label);
+            text.setSpan(new android.text.style.RelativeSizeSpan(1.48f), 0, glyph.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            button.setText(text);
+        }
         button.setContentDescription(description);
         button.setEnabled(available);
         button.setAlpha(available ? 1f : 0.46f);
@@ -504,7 +512,7 @@ public final class CameraActivity extends ComponentActivity {
             default -> "4:3";
         };
         CaptureFilter activeFilter = photo ? filter : videoFilter;
-        styleShortcut(flashButton, "⚡", photo ? "Flash" : "Linterna", photo ? "Flash" : "Linterna",
+        styleShortcut(flashButton, photo && activeFlash && photoFlash == ImageCapture.FLASH_MODE_AUTO ? "flash-auto" : "⚡", photo ? "Flash" : "Linterna", photo ? "Flash" : "Linterna",
                 ready && flash, activeFlash);
         styleShortcut(depthButton, "ƒ", "Profundidad", "Desenfoque de retrato",
                 ready && captureMode == Mode.PORTRAIT, portraitActive && captureMode == Mode.PORTRAIT);
@@ -521,7 +529,7 @@ public final class CameraActivity extends ComponentActivity {
                 canChange && photo && captureMode != Mode.PANORAMA, false);
         styleShortcut(nightButton, "☾", "Noche", "Modo Noche",
                 ready && nightAvailable && captureMode == Mode.PHOTO && !liveRequested(), nightActive);
-        styleShortcut(gridButton, "#", "Cuadrícula", "Cuadrícula", canChange, grid);
+        styleShortcut(gridButton, gridGlyph(), "Cuadrícula", "Cuadrícula", canChange, grid);
         styleShortcut(levelButton, "⊖", "Nivelador", level ? "Desactivar nivelador" : "Activar nivelador",
                 canChange, level);
         styleShortcut(formatButton, photo ? "JPEG" : "MP4", "Formato", "Formato de captura",
@@ -695,11 +703,14 @@ public final class CameraActivity extends ComponentActivity {
         boolean level = CameraSettingsActivity.preferences(this).getBoolean(CameraSettingsActivity.LEVEL, false);
         modeAction.setVisibility(captureMode == Mode.PANORAMA ? View.INVISIBLE : View.VISIBLE);
         modeAction.setEnabled(isVideoMode() ? recording != null && !busy && !pausePending : canChange);
-        modeAction.setText(switch (captureMode) {
-            case PORTRAIT -> "ƒ";
-            case VIDEO -> recordingPaused ? "▶" : "Ⅱ";
-            default -> "⊖";
-        });
+        int artwork = switch (captureMode) {
+            case PORTRAIT -> glyphResource("ƒ", portraitActive);
+            case PHOTO, PRO -> glyphResource("⊖", level);
+            default -> 0;
+        };
+        setGlyph(modeAction, artwork, 23);
+        modeAction.setPadding(0, artwork == 0 ? 0 : dp(12), 0, 0);
+        modeAction.setText(isVideoMode() ? (recordingPaused ? "▶" : "Ⅱ") : "");
         modeAction.setContentDescription(switch (captureMode) {
             case PORTRAIT -> "Profundidad de desenfoque";
             case VIDEO -> recordingPaused ? "Reanudar grabación" : "Pausar grabación";
@@ -775,23 +786,76 @@ public final class CameraActivity extends ComponentActivity {
             if (hdrActive || videoHdrActive) addIndicator("HDR", "HDR activo", true);
             if (nightActive) addIndicator("☾", "Noche activa", true);
             if (captureMode != Mode.PANORAMA && prefs.getInt("quick_timer", 0) > 0)
-                addIndicator("◷", "Temporizador activo", true);
+                addIndicator(prefs.getInt("quick_timer", 0) + " s", "Temporizador activo", true);
             if ((isVideoMode() ? torchActive() : photoFlashAvailable() && photoFlash != ImageCapture.FLASH_MODE_OFF))
-                addIndicator("⚡", "Flash activo", true);
+                addIndicator(!isVideoMode() && photoFlash == ImageCapture.FLASH_MODE_AUTO ? "flash-auto" : "⚡",
+                        "Flash activo", true);
             if (captureMode == Mode.PORTRAIT && portraitActive) addIndicator("ƒ", "Retrato activo", true);
             if (prefs.getInt(CameraSettingsActivity.GRID, 1) != 0)
-                addIndicator("#", "Cuadrícula activa", false);
+                addIndicator(gridGlyph(), "Cuadrícula activa", true);
             if (prefs.getBoolean(CameraSettingsActivity.LEVEL, false))
-                addIndicator("⊖", "Nivelador activo", false);
+                addIndicator("⊖", "Nivelador activo", true);
         }
     }
 
     private void addIndicator(String glyph, String description, boolean highlighted) {
-        TextView indicator = CaptureUi.label(this, glyph, 12, highlighted ? CaptureUi.MINT : CaptureUi.TEXT);
-        indicator.setContentDescription(description);
-        indicator.setMinWidth(dp(34));
-        indicator.setMinHeight(dp(32));
-        cameraIndicators.addView(indicator);
+        int artwork = glyphResource(glyph, highlighted);
+        if (artwork != 0) {
+            var icon = new android.widget.ImageView(this);
+            icon.setImageResource(artwork);
+            icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            icon.setPadding(dp(4), dp(5), dp(4), dp(5));
+            icon.setContentDescription(description);
+            cameraIndicators.addView(icon, new LinearLayout.LayoutParams(dp(30), dp(32)));
+        } else {
+            TextView indicator = CaptureUi.label(this, glyph, 12, highlighted ? CaptureUi.MINT : CaptureUi.TEXT);
+            indicator.setContentDescription(description);
+            indicator.setMinWidth(dp(34));
+            indicator.setMinHeight(dp(32));
+            cameraIndicators.addView(indicator);
+        }
+    }
+
+    private String gridGlyph() {
+        return switch (CameraSettingsActivity.preferences(this).getInt(CameraSettingsActivity.GRID, 1)) {
+            case 2 -> "3×4";
+            case 3 -> "4×4";
+            default -> "#";
+        };
+    }
+
+    private static int glyphResource(String symbol, boolean active) {
+        return switch (symbol) {
+            case "ƒ" -> active ? R.drawable.glyph_depth_on : R.drawable.glyph_depth_off;
+            case "◎" -> active ? R.drawable.glyph_live_on : R.drawable.glyph_live_off;
+            case "⚡" -> active ? R.drawable.glyph_flash_on : R.drawable.glyph_flash_off;
+            case "flash-auto" -> R.drawable.glyph_flash_auto;
+            case "◷" -> R.drawable.glyph_timer_off;
+            case "3 s" -> R.drawable.glyph_timer_3;
+            case "5 s" -> R.drawable.glyph_timer_5;
+            case "10 s" -> R.drawable.glyph_timer_10;
+            case "±" -> active ? R.drawable.glyph_exposure_on : R.drawable.glyph_exposure_off;
+            case "◈" -> active ? R.drawable.glyph_filter_on : R.drawable.glyph_filter_off;
+            case "4:3" -> R.drawable.glyph_aspect_43;
+            case "16:9" -> R.drawable.glyph_aspect_169;
+            case "1:1" -> R.drawable.glyph_aspect_11;
+            case "☾" -> active ? R.drawable.glyph_night_on : R.drawable.glyph_night_off;
+            case "#" -> active ? R.drawable.glyph_grid_3_on : R.drawable.glyph_grid_3_off;
+            case "4×4" -> R.drawable.glyph_grid_4_on;
+            case "⊖" -> active ? R.drawable.glyph_level_on : R.drawable.glyph_level_off;
+            default -> 0;
+        };
+    }
+
+    private void setGlyph(TextView button, int artwork, int size) {
+        android.graphics.drawable.Drawable icon = artwork == 0 ? null : getDrawable(artwork);
+        if (icon != null) {
+            int edge = dp(size);
+            int w = icon.getIntrinsicWidth(), h = icon.getIntrinsicHeight();
+            int longest = Math.max(w, h);
+            icon.setBounds(0, 0, Math.max(1, edge * w / longest), Math.max(1, edge * h / longest));
+        }
+        button.setCompoundDrawablesRelative(null, icon, null, null);
     }
 
     private boolean isVideoMode() {
