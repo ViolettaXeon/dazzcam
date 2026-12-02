@@ -3,15 +3,29 @@ package com.violettaxeon.fotograma;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.RippleDrawable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
-import android.widget.ArrayAdapter;
+import android.view.View;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.Switch;
+import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+
+import java.util.Arrays;
+import java.util.function.IntConsumer;
 
 public final class CameraSettingsActivity extends ComponentActivity {
     static final String ASPECT = "photo_aspect";
@@ -27,78 +41,229 @@ public final class CameraSettingsActivity extends ComponentActivity {
         return context.getSharedPreferences("camera_settings", Context.MODE_PRIVATE);
     }
 
+    private static final String DRAFT = "settings_draft";
+    private static final String AUTO_QUALITY = "Automática";
+    private Bundle draft;
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        var prefs = preferences(this);
+        draft = state != null ? state.getBundle(DRAFT) : null;
+        if (draft == null) draft = readPreferences();
+
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
         screen.setBackgroundColor(CaptureUi.base(this));
-        CaptureUi.fitSystemBars(screen, 16);
-        var title = CaptureUi.label(this, "Configuración", 28, CaptureUi.text(this));
-        title.setGravity(Gravity.START);
-        screen.addView(title);
+        CaptureUi.fitSystemBars(screen, 12);
+        screen.addView(createHeader(), new LinearLayout.LayoutParams(-1, -2));
+
         ScrollView scroll = new ScrollView(this);
+        scroll.setId(R.id.camera_settings_scroll);
+        scroll.setVerticalScrollBarEnabled(false);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(fields);
-        Spinner aspect = option(fields, "Proporción de foto", prefs.getInt(ASPECT, 0),
-                "4:3", "16:9", "1:1", "Visor completo");
-        var qualities = getIntent().getStringArrayExtra("qualities");
-        if (qualities == null) qualities = new String[]{"Automática"};
-        String selectedQuality = prefs.getString(QUALITY, "Automática");
-        int qualityIndex = Math.max(0, java.util.Arrays.asList(qualities).indexOf(selectedQuality));
-        Spinner quality = option(fields, "Calidad de video · lente actual", qualityIndex, qualities);
-        boolean hdrAvailable = getIntent().getBooleanExtra("hdr_available", false);
-        Spinner hdr = option(fields, hdrAvailable ? "HDR de foto · compatible con este lente"
-                : "HDR de foto · no disponible con este lente", prefs.getInt(HDR, 0),
-                "Desactivado", "Usar HDR cuando esté disponible");
-        boolean videoHdrAvailable = getIntent().getBooleanExtra("video_hdr_available", false);
-        Spinner videoHdr = option(fields, videoHdrAvailable ? "HDR de video · HLG compatible"
-                : "HDR de video · HLG no disponible con este lente", prefs.getInt(VIDEO_HDR, 0),
-                "Desactivado", "HLG de 10 bits con filtro Original");
-        Spinner grid = option(fields, "Cuadrícula", prefs.getInt(GRID, 1),
-                "Desactivada", "Regla de tercios", "3 × 4", "4 × 4");
-        Switch level = toggle(fields, "Nivelador", prefs.getBoolean(LEVEL, false));
-        Switch live = toggle(fields, "Foto Live · clip alrededor de la captura", prefs.getBoolean(LIVE, false));
-        Switch location = toggle(fields, "Incluir ubicación aproximada", prefs.getBoolean(LOCATION, false));
-        String[] availableQualities = qualities;
-        screen.addView(CaptureUi.control(this, "Guardar ajustes", view -> {
-            prefs.edit().putInt(ASPECT, aspect.getSelectedItemPosition())
-                    .putString(QUALITY, availableQualities[quality.getSelectedItemPosition()])
-                    .putInt(HDR, hdr.getSelectedItemPosition())
-                    .putInt(VIDEO_HDR, videoHdr.getSelectedItemPosition()).putInt(GRID, grid.getSelectedItemPosition())
-                    .putBoolean(LEVEL, level.isChecked()).putBoolean(LIVE, live.isChecked())
-                    .putBoolean(LOCATION, location.isChecked()).apply();
-            setResult(RESULT_OK);
-            finish();
-        }), new LinearLayout.LayoutParams(-1, -2));
+        fields.setPadding(dp(4), 0, dp(4), dp(16));
+        int width = getResources().getConfiguration().screenWidthDp > 584 ? dp(540) : -1;
+        scroll.addView(fields, new android.widget.FrameLayout.LayoutParams(width, -2, Gravity.CENTER_HORIZONTAL));
+
+        LinearLayout capture = section(fields, "Captura");
+        choice(capture, "Proporción de foto", "↔", "", draft.getInt(ASPECT),
+                index -> draft.putInt(ASPECT, index), "4:3", "16:9", "1:1", "Visor completo");
+        choice(capture, "HDR de foto", "HDR", getIntent().getBooleanExtra("hdr_available", false)
+                        ? "" : "Este lente no ofrece HDR de foto.",
+                draft.getInt(HDR), index -> draft.putInt(HDR, index),
+                "Desactivado", "Cuando esté disponible");
+        toggle(capture, LIVE, "Foto Live", "Graba un clip breve junto a la foto.");
+
+        LinearLayout video = section(fields, "Grabación");
+        String[] videoQualities = getIntent().getStringArrayExtra("qualities");
+        final String[] qualities = videoQualities == null || videoQualities.length == 0
+                ? new String[]{AUTO_QUALITY} : videoQualities;
+        int qualityIndex = Arrays.asList(qualities).indexOf(draft.getString(QUALITY));
+        choice(video, "Calidad de video", "MP4", "Opciones del lente actual.", qualityIndex,
+                index -> draft.putString(QUALITY, qualities[index]), qualities);
+        choice(video, "HDR de video", "HLG", getIntent().getBooleanExtra("video_hdr_available", false)
+                        ? "Disponible con el filtro Original." : "Este lente no ofrece HLG de 10 bits.",
+                draft.getInt(VIDEO_HDR), index -> draft.putInt(VIDEO_HDR, index),
+                "Desactivado", "HLG de 10 bits");
+
+        LinearLayout guides = section(fields, "Guías del visor");
+        choice(guides, "Cuadrícula", "#", "", draft.getInt(GRID),
+                index -> draft.putInt(GRID, index), "Desactivada", "Regla de tercios", "3 × 4", "4 × 4");
+        toggle(guides, LEVEL, "Nivelador", "Muestra una guía para alinear el horizonte.");
+
+        LinearLayout metadata = section(fields, "Ubicación");
+        toggle(metadata, LOCATION, "Ubicación aproximada", "Guarda la posición en los metadatos de la foto.");
+
         setContentView(screen);
     }
 
-    private Spinner option(LinearLayout parent, String heading, int value, String... options) {
-        var label = CaptureUi.label(this, heading, 15, CaptureUi.accent(this));
-        label.setGravity(Gravity.START);
-        label.setPadding(0, CaptureUi.dp(this, 16), 0, 0);
-        parent.addView(label);
-        Spinner spinner = new Spinner(this);
-        spinner.setContentDescription(heading);
-        spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, options));
-        spinner.setMinimumHeight(CaptureUi.dp(this, 48));
-        spinner.setSelection(Math.max(0, Math.min(options.length - 1, value)));
-        parent.addView(spinner, new LinearLayout.LayoutParams(-1, -2));
-        return spinner;
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBundle(DRAFT, draft);
     }
 
-    private Switch toggle(LinearLayout parent, String label, boolean checked) {
-        Switch toggle = new Switch(this);
-        toggle.setText(label);
-        toggle.setTextColor(CaptureUi.text(this));
-        toggle.setChecked(checked);
-        toggle.setMinHeight(CaptureUi.dp(this, 52));
-        parent.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
-        return toggle;
+    private Bundle readPreferences() {
+        var prefs = preferences(this);
+        Bundle values = new Bundle();
+        values.putInt(ASPECT, prefs.getInt(ASPECT, 0));
+        values.putString(QUALITY, prefs.getString(QUALITY, AUTO_QUALITY));
+        values.putInt(HDR, prefs.getInt(HDR, 0));
+        values.putInt(VIDEO_HDR, prefs.getInt(VIDEO_HDR, 0));
+        values.putInt(GRID, prefs.getInt(GRID, 1));
+        values.putBoolean(LEVEL, prefs.getBoolean(LEVEL, false));
+        values.putBoolean(LIVE, prefs.getBoolean(LIVE, false));
+        values.putBoolean(LOCATION, prefs.getBoolean(LOCATION, false));
+        return values;
+    }
+
+    private void save() {
+        preferences(this).edit()
+                .putInt(ASPECT, draft.getInt(ASPECT))
+                .putString(QUALITY, draft.getString(QUALITY, AUTO_QUALITY))
+                .putInt(HDR, draft.getInt(HDR))
+                .putInt(VIDEO_HDR, draft.getInt(VIDEO_HDR))
+                .putInt(GRID, draft.getInt(GRID))
+                .putBoolean(LEVEL, draft.getBoolean(LEVEL))
+                .putBoolean(LIVE, draft.getBoolean(LIVE))
+                .putBoolean(LOCATION, draft.getBoolean(LOCATION))
+                .apply();
+        setResult(RESULT_OK);
+        finish();
+    }
+
+    private LinearLayout createHeader() {
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0, dp(2), 0, dp(10));
+        var back = CaptureUi.control(this, "‹", view -> finish());
+        back.setContentDescription(getString(R.string.camera_options_back));
+        back.setPadding(0, 0, 0, 0);
+        back.setTextSize(27);
+        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        TextView title = CaptureUi.label(this, "Configuración", 23, CaptureUi.text(this));
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setGravity(Gravity.START);
+        ViewCompat.setAccessibilityHeading(title, true);
+        var titleLayout = new LinearLayout.LayoutParams(0, -2, 1f);
+        titleLayout.setMarginStart(dp(10));
+        titleLayout.setMarginEnd(dp(6));
+        header.addView(title, titleLayout);
+
+        TextView save = CaptureUi.control(this, "Guardar", view -> save());
+        save.setTextColor(CaptureUi.accent(this));
+        save.setBackground(new RippleDrawable(ColorStateList.valueOf(CaptureUi.withAlpha(CaptureUi.accent(this), 0x38)),
+                CaptureUi.rounded(this, CaptureUi.selected(this), Color.TRANSPARENT, 18), null));
+        header.addView(save);
+        return header;
+    }
+
+    private LinearLayout section(LinearLayout parent, String name) {
+        TextView label = CaptureUi.label(this, name, 14, CaptureUi.accent(this));
+        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        label.setGravity(Gravity.START);
+        label.setPadding(dp(6), dp(17), dp(6), dp(7));
+        ViewCompat.setAccessibilityHeading(label, true);
+        parent.addView(label, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(CaptureUi.rounded(this, CaptureUi.surface(this), Color.TRANSPARENT, 20));
+        card.setClipToOutline(true);
+        parent.addView(card, new LinearLayout.LayoutParams(-1, -2));
+        return card;
+    }
+
+    private void choice(LinearLayout card, String name, String mark, String hint, int value,
+                        IntConsumer change, String... options) {
+        addDivider(card);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(14), dp(10));
+        row.setMinimumHeight(dp(62));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(CaptureUi.withAlpha(CaptureUi.accent(this), 0x28)),
+                null, CaptureUi.rounded(this, Color.WHITE, Color.TRANSPARENT, 0)));
+
+        TextView badge = CaptureUi.label(this, mark, 10, CaptureUi.accent(this));
+        badge.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this), Color.TRANSPARENT, 10));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        TextView label = CaptureUi.label(this, "", 15, CaptureUi.text(this));
+        label.setGravity(Gravity.START);
+        label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        var labelLayout = new LinearLayout.LayoutParams(0, -2, 1f);
+        labelLayout.setMarginStart(dp(12));
+        labelLayout.setMarginEnd(dp(8));
+        row.addView(label, labelLayout);
+
+        ImageView arrow = new ImageView(this);
+        arrow.setImageResource(R.drawable.camera_expand);
+        arrow.setRotation(180);
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(arrow, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        Runnable update = () -> {
+            int index = (int) row.getTag();
+            String summary = hint.isEmpty() ? options[index] : options[index] + "\n" + hint;
+            label.setText(rowText(name, summary));
+            row.setContentDescription(name + ", " + summary);
+        };
+        int initial = Math.max(0, Math.min(value, options.length - 1));
+        row.setTag(initial);
+        change.accept(initial);
+        update.run();
+        row.setFocusable(true);
+        row.setOnClickListener(view -> new AlertDialog.Builder(this).setTitle(name)
+                .setSingleChoiceItems(options, (int) row.getTag(), (dialog, index) -> {
+                    row.setTag(index);
+                    change.accept(index);
+                    update.run();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancelar", null).show());
+        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void toggle(LinearLayout card, String key, String name, String description) {
+        addDivider(card);
+        Switch control = new Switch(this);
+        control.setText(rowText(name, description));
+        control.setTextColor(CaptureUi.text(this));
+        control.setTextSize(15);
+        control.setSwitchPadding(dp(14));
+        control.setPadding(dp(14), dp(11), dp(14), dp(11));
+        control.setMinHeight(dp(62));
+        control.setChecked(draft.getBoolean(key));
+        control.setOnCheckedChangeListener((button, checked) -> draft.putBoolean(key, checked));
+        card.addView(control, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private CharSequence rowText(String title, String description) {
+        var text = new SpannableString(title + "\n" + description);
+        int start = title.length() + 1;
+        text.setSpan(new RelativeSizeSpan(0.87f), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new ForegroundColorSpan(CaptureUi.muted(this)), start, text.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return text;
+    }
+
+    private void addDivider(LinearLayout card) {
+        if (card.getChildCount() == 0) return;
+        View line = new View(this);
+        line.setBackgroundColor(CaptureUi.withAlpha(CaptureUi.outline(this), 44));
+        var layout = new LinearLayout.LayoutParams(-1, dp(1));
+        layout.setMarginStart(dp(14));
+        layout.setMarginEnd(dp(14));
+        card.addView(line, layout);
+    }
+
+    private int dp(int value) {
+        return CaptureUi.dp(this, value);
     }
 }
