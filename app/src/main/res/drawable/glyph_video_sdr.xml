@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="68dp" android:height="18dp" android:viewportWidth="68" android:viewportHeight="18">
+  <group android:scaleX="0.8379" android:scaleY="0.8379" android:translateX="-161.0283" android:translateY="-275.0611">
+    <path android:pathData="M200.923,346.449 200.923,331.548 210.296,346.449 209.695,331.548" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M214.583,341.187 A4.706,4.691 0 1,0 223.995,341.187 A4.706,4.691 0 1,0 214.583,341.187 Z" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="butt" android:strokeLineJoin="miter" />
+  </group>
+  <group android:scaleX="0.7444" android:scaleY="0.7444" android:translateX="-150.0252" android:translateY="-244.8566">
+    <path android:pathData="M258.334,337.504 256.655,335.825 253.376,334.625 250.489,335.316 248.96,336.845 248.96,339.248 251.691,340.887 254.968,341.761 256.655,342.963 256.655,345.147 255.842,346.786 253.376,347.332 249.834,346.786 247.376,344.328 M277.258 347.332 L277.258 336.083 C277.258 335.278 277.911 334.625 278.717 334.625 L283.28 334.625 M277.604 341.338 L281.822 341.338 C282.821 341.338 283.689 340.862 284.059 340.109 C285.015 338.168 284.877 336.03 283.545 334.773 M282.081,341.338 L284.678,347.332" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M262.622,334.773 262.622,347.437 267.661,347.437 270.656,345.667 271.746,343.216 271.746,339.948 270.656,336.952 268.478,334.773 Z" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="butt" android:strokeLineJoin="round" />
+  </group>
+</vector>
