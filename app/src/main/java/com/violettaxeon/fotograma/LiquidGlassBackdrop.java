@@ -50,11 +50,14 @@ final class LiquidGlassBackdrop extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (!isShown() || !canvas.isHardwareAccelerated() || getWidth() == 0 || getHeight() == 0) return;
-        TextureView texture = findTexture(preview);
+        boolean compact = getHeight() <= CaptureUi.dp(getContext(), 64);
+        int sampleEdge = compact ? 112 : 192;
+        TextureView texture = preview.getPreviewStreamState().getValue() == PreviewView.StreamState.STREAMING
+                ? findTexture(preview) : null;
         if (texture != null && texture.isAvailable() && texture.getWidth() > 0 && texture.getHeight() > 0) {
             int longest = Math.max(texture.getWidth(), texture.getHeight());
-            Bitmap image = texture.getBitmap(Math.max(1, texture.getWidth() * 192 / longest),
-                    Math.max(1, texture.getHeight() * 192 / longest));
+            Bitmap image = texture.getBitmap(Math.max(1, texture.getWidth() * sampleEdge / longest),
+                    Math.max(1, texture.getHeight() * sampleEdge / longest));
             if (image != null) {
                 BitmapShader input = new BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 if (overPreview) {
@@ -77,7 +80,7 @@ final class LiquidGlassBackdrop extends View {
                 canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
             }
         }
-        postInvalidateDelayed(CameraHardware.isMotoG05() ? 350 : 180);
+        postInvalidateDelayed(compact ? 500 : CameraHardware.isMotoG05() ? 350 : 180);
     }
 
     private static TextureView findTexture(View node) {

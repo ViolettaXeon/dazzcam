@@ -116,6 +116,7 @@ public final class CameraActivity extends ComponentActivity {
     private boolean pausePending;
     private int portraitStrength = 100;
     private HorizontalScrollView modeScroll;
+    private ModeGlassTrack modeTrack;
     private Mode centeredMode;
     private LinearLayout proStrip;
     private CameraOptionPanel proScale;
@@ -395,14 +396,13 @@ public final class CameraActivity extends ComponentActivity {
         modeScroll = new HorizontalScrollView(this);
         modeScroll.setHorizontalScrollBarEnabled(false);
         modeScroll.setFillViewport(true);
-        LinearLayout modes = new LinearLayout(this);
-        modes.setGravity(Gravity.CENTER);
-        modeScroll.setBackground(CaptureUi.liquidGlass(this, false, true));
-        modeScroll.setClipToOutline(true);
-        modes.setPadding(0, dp(2), 0, dp(2));
+        modeTrack = new ModeGlassTrack(this);
+        modeTrack.setGravity(Gravity.CENTER);
+        modeScroll.setBackground(ModeGlassTrack.rail(this));
+        modeTrack.setPadding(0, dp(2), 0, dp(2));
         modeScroll.setHorizontalFadingEdgeEnabled(true);
         modeScroll.setFadingEdgeLength(dp(10));
-        modeScroll.addView(modes);
+        modeScroll.addView(modeTrack);
         for (Mode option : Mode.values()) {
             TextView button = CaptureUi.control(this, option.label, view -> selectMode(option));
             button.setText(option.label.toUpperCase(java.util.Locale.ROOT));
@@ -413,8 +413,9 @@ public final class CameraActivity extends ComponentActivity {
             button.setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1,
                     android.util.TypedValue.COMPLEX_UNIT_SP);
             button.setLetterSpacing(0.025f);
+            button.setBackground(null);
             modeButtons.put(option, button);
-            modes.addView(button);
+            modeTrack.addView(button);
         }
         modeScroll.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             int width = r - l;
@@ -424,20 +425,23 @@ public final class CameraActivity extends ComponentActivity {
                     button.setLayoutParams(new LinearLayout.LayoutParams(slot, dp(44)));
                 }
                 int edge = (width - slot) / 2;
-                modes.setPadding(edge, dp(2), edge, dp(2));
+                modeTrack.setPadding(edge, dp(2), edge, dp(2));
                 centerMode();
             }
         });
-        modes.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+        modeTrack.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (r - l != oldR - oldL) centerMode();
         });
         modeDock = new LinearLayout(this);
         modeDock.setGravity(Gravity.CENTER_VERTICAL);
         modeDock.addView(gallery, new LinearLayout.LayoutParams(sideSize, sideSize));
-        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(0, -2, 1);
+        var modeGlass = new CameraGlassSurface(viewfinder, modeScroll, false);
+        modeGlass.setBackground(CaptureUi.rounded(this, Color.TRANSPARENT, Color.TRANSPARENT, 24));
+        modeGlass.setVisibility(View.VISIBLE);
+        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(0, dp(48), 1);
         strip.setMarginStart(dp(8));
         strip.setMarginEnd(dp(8));
-        modeDock.addView(modeScroll, strip);
+        modeDock.addView(modeGlass, strip);
         modeDock.addView(switchLens, new LinearLayout.LayoutParams(sideSize, sideSize));
         modeDock.setPadding(0, dp(3), 0, 0);
         int modeDockWidth = getResources().getConfiguration().screenWidthDp > 400 ? dp(368) : -1;
@@ -625,10 +629,10 @@ public final class CameraActivity extends ComponentActivity {
             button.setSelected(selected);
             button.setEnabled(canChange);
             button.setTextColor(selected ? CaptureUi.accent(this) : CaptureUi.muted(this));
-            button.setBackground(selected ? CaptureUi.rounded(this, CaptureUi.selected(this), CaptureUi.accent(this), 22) : null);
         }
         if (centeredMode != captureMode) {
             centeredMode = captureMode;
+            modeTrack.select(modeButtons.get(captureMode));
             centerMode();
         }
         updateModeAction(canChange);
@@ -1267,7 +1271,12 @@ public final class CameraActivity extends ComponentActivity {
     private void centerMode() {
         modeScroll.post(() -> {
             TextView current = modeButtons.get(captureMode);
-            modeScroll.smoothScrollTo(current.getLeft() + (current.getWidth() - modeScroll.getWidth()) / 2, 0);
+            int offset = current.getLeft() + (current.getWidth() - modeScroll.getWidth()) / 2;
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                modeScroll.smoothScrollTo(offset, 0);
+            } else {
+                modeScroll.scrollTo(offset, 0);
+            }
         });
     }
 
