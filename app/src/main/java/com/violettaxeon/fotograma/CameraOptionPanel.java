@@ -42,6 +42,7 @@ final class CameraOptionPanel extends LinearLayout {
     private final LinearLayout options;
     private final SeekBar scale;
     private final LinearLayout scaleMarks;
+    private final LinearLayout scaleActions;
     private final TextView hint;
     private List<Option> choices;
     private IntSupplier selection;
@@ -88,6 +89,10 @@ final class CameraOptionPanel extends LinearLayout {
         heading.addView(value);
         addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        scaleActions = new LinearLayout(context);
+        scaleActions.setVisibility(GONE);
+        addView(scaleActions, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
         scroll = new HorizontalScrollView(context);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setFillViewport(true);
@@ -122,6 +127,7 @@ final class CameraOptionPanel extends LinearLayout {
         dragging = false;
         title.setText(name);
         scale.setVisibility(GONE);
+        scaleActions.setVisibility(GONE);
         scaleMarks.setVisibility(GONE);
         hint.setVisibility(GONE);
         scroll.setVisibility(VISIBLE);
@@ -184,11 +190,17 @@ final class CameraOptionPanel extends LinearLayout {
 
     void showScale(String name, int maximum, IntSupplier selection, IntFunction<String> display,
                    String description, IntConsumer apply) {
+        showScale(name, maximum, selection, display, description, false, apply);
+    }
+
+    void showScale(String name, int maximum, IntSupplier selection, IntFunction<String> display,
+                   String description, boolean live, IntConsumer apply) {
         this.selection = selection;
         scaleValue = display;
         dragging = false;
         title.setText(name);
         scroll.setVisibility(GONE);
+        scaleActions.setVisibility(GONE);
         scaleMarks.setVisibility(GONE);
         setHint(description);
         scale.setVisibility(maximum == 0 ? GONE : VISIBLE);
@@ -200,7 +212,7 @@ final class CameraOptionPanel extends LinearLayout {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 if (!user) return;
                 renderValue(scaleValue.apply(progress));
-                if (!dragging) apply.accept(progress);
+                if (live || !dragging) apply.accept(progress);
             }
 
             @Override public void onStartTrackingTouch(SeekBar bar) {
@@ -214,6 +226,31 @@ final class CameraOptionPanel extends LinearLayout {
         });
         refresh(true);
         setVisibility(VISIBLE);
+    }
+
+    void setScaleActions(List<String> labels, int selected, IntConsumer choose, Runnable reset) {
+        Context context = getContext();
+        scaleActions.removeAllViews();
+        for (int i = 0; i < labels.size(); i++) {
+            int index = i;
+            TextView button = CaptureUi.control(context, labels.get(i), view -> {
+                if (index != selected) choose.accept(index);
+            });
+            button.setSelected(index == selected);
+            button.setTextSize(11);
+            button.setPadding(dp(2), 0, dp(2), 0);
+            button.setTextColor(index == selected ? CaptureUi.accent(context) : CaptureUi.text(context));
+            button.setBackground(CaptureUi.liquidGlass(context, index == selected, false));
+            var layout = new LayoutParams(0, dp(48), 1f);
+            layout.setMarginEnd(dp(4));
+            scaleActions.addView(button, layout);
+        }
+        var neutral = CaptureUi.control(context, "↺", view -> reset.run());
+        neutral.setContentDescription("Restablecer temperatura y tinte");
+        neutral.setPadding(0, 0, 0, 0);
+        neutral.setTextSize(19);
+        scaleActions.addView(neutral, new LayoutParams(dp(48), dp(48)));
+        scaleActions.setVisibility(VISIBLE);
     }
 
     void setScaleMarks(List<String> marks) {

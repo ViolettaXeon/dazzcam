@@ -22,12 +22,13 @@ final class FilmPhoto {
 
     static PortraitPhoto.Result develop(File source, File destination, CaptureFilter filter,
                                        float contrast, int maxEdge, boolean enhanceNight,
-                                       int backgroundBlur) throws IOException {
+                                       int backgroundBlur, PhotoColor photoColor) throws IOException {
         Bitmap photo = readUpright(source, maxEdge);
         try {
             if (enhanceNight) NightPhoto.enhance(photo);
             var portrait = backgroundBlur > 0 ? PortraitPhoto.blurBackground(photo, backgroundBlur)
                     : PortraitPhoto.Result.SKIPPED;
+            photoColor.apply(photo);
             Bitmap filtered = applyFilter(photo, filter);
             if (filtered != photo) {
                 photo.recycle();

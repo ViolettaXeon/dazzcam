@@ -22,7 +22,8 @@ final class ProControls {
     enum Control {
         FOCUS("Enfoque", "AF"), WB("Balance de blancos", "WB"),
         SHUTTER("Obturación", "S"), ISO("Sensibilidad ISO", "ISO"),
-        EXPOSURE("Exposición", "EV"), CONTRAST("Contraste", "◐");
+        EXPOSURE("Exposición", "EV"), CONTRAST("Contraste", "◐"),
+        TEMPERATURE("Temperatura", "K"), TINT("Tinte", "");
 
         final String title;
         final String mark;
@@ -31,6 +32,8 @@ final class ProControls {
             this.title = title;
             this.mark = mark;
         }
+
+        boolean isColorAxis() { return this == TEMPERATURE || this == TINT; }
     }
 
     record Scale(int max, int value, IntFunction<String> label, String hint) {
@@ -56,6 +59,7 @@ final class ProControls {
     private Range<Long> timeRange;
     private List<WhiteBalance> whiteBalances = List.of(AUTO);
     float contrast;
+    PhotoColor photoColor = PhotoColor.NEUTRAL;
 
     void bind(Camera camera, boolean fixedFocus) {
         var info = Camera2CameraInfo.from(camera.getCameraInfo());
@@ -86,6 +90,11 @@ final class ProControls {
                     "AF bloqueado conserva el enfoque después de tocar el visor.");
             case WB -> new Scale(whiteBalances.size() - 1, whiteBalanceIndex(),
                     index -> whiteBalances.get(index).label(), "");
+            case TEMPERATURE -> new Scale((PhotoColor.MAX_KELVIN - PhotoColor.MIN_KELVIN) / PhotoColor.KELVIN_STEP,
+                    (photoColor.kelvin() - PhotoColor.MIN_KELVIN) / PhotoColor.KELVIN_STEP,
+                    index -> kelvinAt(index) + " K", "6500 K es el ajuste neutro.");
+            case TINT -> new Scale(PhotoColor.TINT_LIMIT * 2, photoColor.tint() + PhotoColor.TINT_LIMIT,
+                    index -> String.format(Locale.getDefault(), "%+d", index - PhotoColor.TINT_LIMIT), "");
             case ISO -> !manualSupported() ? unavailable("Este lente no ofrece ISO manual.")
                     : new Scale(isoRange.getUpper() - isoRange.getLower() + 1,
                     iso == 0 ? 0 : isoRange.clamp(iso) - isoRange.getLower() + 1,
@@ -102,6 +111,8 @@ final class ProControls {
     }
 
     List<String> marks(Control control) {
+        if (control == Control.TEMPERATURE) return List.of("Frío", "Cálido");
+        if (control == Control.TINT) return List.of("Verde", "Magenta");
         if (control != Control.WB) return List.of();
         var marks = new ArrayList<String>();
         for (var preset : whiteBalances) marks.add(preset.mark());
@@ -110,6 +121,14 @@ final class ProControls {
 
     void change(Control control, int value, Camera camera, boolean exposureLocked) {
         switch (control) {
+            case TEMPERATURE -> {
+                photoColor = new PhotoColor(kelvinAt(value), photoColor.tint());
+                return;
+            }
+            case TINT -> {
+                photoColor = new PhotoColor(photoColor.kelvin(), value - PhotoColor.TINT_LIMIT);
+                return;
+            }
             case CONTRAST -> {
                 contrast = (value - 50) / 50f;
                 return;
@@ -139,6 +158,10 @@ final class ProControls {
         }
         apply(camera, exposureLocked);
         if ((control == Control.ISO || control == Control.SHUTTER) && value == 0) applyExposure(camera);
+    }
+
+    private static int kelvinAt(int index) {
+        return PhotoColor.MIN_KELVIN + index * PhotoColor.KELVIN_STEP;
     }
 
     boolean locksFocus() { return effectiveFocus() == 1; }

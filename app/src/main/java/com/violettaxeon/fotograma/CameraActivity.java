@@ -119,6 +119,7 @@ public final class CameraActivity extends ComponentActivity {
     private LinearLayout proStrip;
     private CameraOptionPanel proScale;
     private ProControls.Control selectedProControl;
+    private PhotoColor previewColor = PhotoColor.NEUTRAL;
     private final java.util.EnumMap<ProControls.Control, TextView> proButtons =
             new java.util.EnumMap<>(ProControls.Control.class);
     private final androidx.activity.OnBackPressedCallback proBack =
@@ -195,6 +196,8 @@ public final class CameraActivity extends ComponentActivity {
             front = state.getBoolean("front");
             portraitStrength = state.getInt("portrait_strength", 100);
             topExpanded = state.getBoolean("top_expanded");
+            pro.photoColor = new PhotoColor(state.getInt("pro_kelvin", PhotoColor.NEUTRAL.kelvin()),
+                    state.getInt("pro_tint", PhotoColor.NEUTRAL.tint()));
         }
         var preferences = getPreferences(MODE_PRIVATE);
         filter = CaptureFilter.fromName(preferences.getString("filter", null), false);
@@ -243,6 +246,8 @@ public final class CameraActivity extends ComponentActivity {
         state.putBoolean("front", front);
         state.putInt("portrait_strength", portraitStrength);
         state.putBoolean("top_expanded", topExpanded);
+        state.putInt("pro_kelvin", pro.photoColor.kelvin());
+        state.putInt("pro_tint", pro.photoColor.tint());
     }
 
     private void buildScreen() {
@@ -476,8 +481,9 @@ public final class CameraActivity extends ComponentActivity {
         row.setPadding(dp(2), dp(4), dp(2), 0);
         row.setBackground(CaptureUi.liquidGlass(this, false, true));
         for (ProControls.Control control : ProControls.Control.values()) {
+            if (control.isColorAxis()) continue;
             TextView button = CaptureUi.control(this, control.mark, view -> {
-                if (selectedProControl == control) closeProScale();
+                if (proButtonSelected(control)) closeProScale();
                 else showProScale(control);
             });
             button.setPadding(dp(1), dp(3), dp(1), dp(3));
@@ -506,9 +512,12 @@ public final class CameraActivity extends ComponentActivity {
         focusExposure.hide();
         selectedProControl = control;
         var slider = pro.scale(control, active, focusExposure.isLocked());
+        boolean colorAxis = control.isColorAxis();
+        String hint = colorAxis && Build.VERSION.SDK_INT < 31
+                ? "El ajuste de color se aplica al guardar." : slider.hint();
         proScale.showScale(control.title, slider.max(),
                 () -> pro.scale(control, active, focusExposure.isLocked()).value(),
-                slider.label(), slider.hint(), value -> {
+                slider.label(), hint, colorAxis, value -> {
                     if (camera != active || selectedProControl != control) return;
                     boolean locked = focusExposure.isLocked();
                     if (control == ProControls.Control.EXPOSURE && locked) return;
@@ -517,11 +526,42 @@ public final class CameraActivity extends ComponentActivity {
                         locked = false;
                     }
                     pro.change(control, value, active, locked);
-                    updateControls();
+                    if (colorAxis) {
+                        updateColorPreview();
+                        renderProButtons(true);
+                    } else {
+                        updateControls();
+                    }
                 });
         proScale.setScaleMarks(pro.marks(control));
+        if (proButtonSelected(ProControls.Control.WB)) {
+            var adjustments = List.of(ProControls.Control.WB, ProControls.Control.TEMPERATURE, ProControls.Control.TINT);
+            proScale.setScaleActions(List.of("Preajuste", "Temperatura", "Tinte"), adjustments.indexOf(control),
+                    index -> showProScale(adjustments.get(index)), () -> {
+                        pro.photoColor = PhotoColor.NEUTRAL;
+                        updateColorPreview();
+                        proScale.refresh(true);
+                        renderProButtons(true);
+                    });
+        }
         proBack.setEnabled(true);
         renderProButtons(true);
+    }
+
+    private boolean proButtonSelected(ProControls.Control control) {
+        return control == selectedProControl || (control == ProControls.Control.WB
+                && selectedProControl != null && selectedProControl.isColorAxis());
+    }
+
+    private void updateColorPreview() {
+        PhotoColor next = captureMode == Mode.PRO ? pro.photoColor : PhotoColor.NEUTRAL;
+        if (next.equals(previewColor)) return;
+        previewColor = next;
+        if (Build.VERSION.SDK_INT >= 31) {
+            viewfinder.setRenderEffect(next.equals(PhotoColor.NEUTRAL) ? null
+                    : android.graphics.RenderEffect.createColorFilterEffect(
+                            new android.graphics.ColorMatrixColorFilter(next.matrix())));
+        }
     }
 
     private void closeProScale() {
@@ -565,7 +605,7 @@ public final class CameraActivity extends ComponentActivity {
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             button.setText(text);
             button.setContentDescription(control.title + " · " + current);
-            boolean selected = selectedProControl == control;
+            boolean selected = proButtonSelected(control);
             button.setSelected(selected);
             button.setEnabled(ready);
             button.setAlpha(ready ? 1f : 0.5f);
@@ -576,6 +616,7 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void updateControls() {
+        updateColorPreview();
         boolean ready = !opening && (isVideoMode() ? videoCapture != null : imageCapture != null);
         boolean canChange = !busy && recording == null && !opening && countdown == 0;
         for (var entry : modeButtons.entrySet()) {
@@ -1842,6 +1883,7 @@ public final class CameraActivity extends ComponentActivity {
         CaptureFilter selected = filter;
         Mode mode = captureMode;
         float contrast = mode == Mode.PRO ? pro.contrast : 0f;
+        PhotoColor photoColor = mode == Mode.PRO ? pro.photoColor : PhotoColor.NEUTRAL;
         boolean enhanceNight = mode == Mode.PHOTO && nightActive && !hardwareNight;
         int backgroundBlur = mode == Mode.PORTRAIT && !hardwarePortrait ? portraitStrength : 0;
         int maxEdge = CameraSettingsActivity.preferences(this).getInt(PHOTO_SIZE, FilmPhoto.MAX_EDGE);
@@ -1854,7 +1896,7 @@ public final class CameraActivity extends ComponentActivity {
                     @Override
                     public void onImageSaved(ImageCapture.OutputFileResults result) {
                         storePhoto(temporary, selected, mode, contrast, maxEdge, enhanceNight, backgroundBlur,
-                                metadata, shot);
+                                photoColor, metadata, shot);
                     }
 
                     @Override
@@ -1867,14 +1909,15 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void storePhoto(File source, CaptureFilter selected, Mode mode, float contrast, int maxEdge,
-                            boolean enhanceNight, int backgroundBlur, CaptureMetadata metadata, LiveShot shot) {
+                            boolean enhanceNight, int backgroundBlur, PhotoColor photoColor,
+                            CaptureMetadata metadata, LiveShot shot) {
         File pending = null;
         try {
             boolean panorama = mode == Mode.PANORAMA;
             pending = panorama ? File.createTempFile("panorama-", ".jpg", getCacheDir())
                     : shot == null ? library.newCapture(false) : shot.photo;
             var portraitResult = FilmPhoto.develop(source, pending, panorama ? CaptureFilter.ORIGINAL : selected,
-                    contrast, panorama ? 800 : maxEdge, enhanceNight, backgroundBlur);
+                    contrast, panorama ? 800 : maxEdge, enhanceNight, backgroundBlur, photoColor);
             metadata.writePhoto(source, pending);
             if (panorama) {
                 File frame = pending;
