@@ -86,7 +86,13 @@ public final class CameraActivity extends ComponentActivity {
     private Mode captureMode = Mode.PHOTO;
     private final java.util.EnumMap<Mode, TextView> modeButtons = new java.util.EnumMap<>(Mode.class);
     private final ProControls pro = new ProControls();
-    private TextView moreButton;
+    private android.widget.ImageButton moreButton, topFlash, topLive, topNight, topSettings;
+    private final androidx.activity.OnBackPressedCallback controlsBack =
+            new androidx.activity.OnBackPressedCallback(false) {
+                @Override public void handleOnBackPressed() {
+                    hideQuickPanel();
+                }
+            };
     private TextView flashButton, depthButton, timerButton, exposureButton, aspectButton;
     private TextView nightButton, gridButton, levelButton, formatButton;
     private static final String NIGHT = "night_mode";
@@ -158,6 +164,7 @@ public final class CameraActivity extends ComponentActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        getOnBackPressedDispatcher().addCallback(this, controlsBack);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         library = new PrivateLibrary(this);
         if (state != null) {
@@ -221,12 +228,25 @@ public final class CameraActivity extends ComponentActivity {
         CaptureUi.fitSystemBars(shell, 10);
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setGravity(Gravity.CENTER);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout shortcuts = new LinearLayout(this);
+        shortcuts.setGravity(Gravity.CENTER);
+        shortcuts.setPadding(dp(3), 0, dp(3), 0);
+        shortcuts.setBackground(CaptureUi.liquidGlass(this, false, true));
+        topNight = addTopShortcut(shortcuts, R.drawable.glyph_night_off, "Activar modo Noche", this::toggleNight);
+        topFlash = addTopShortcut(shortcuts, R.drawable.glyph_flash_off, "Cambiar Flash", this::cycleQuickFlash);
+        topLive = addTopShortcut(shortcuts, R.drawable.glyph_live_off, "Activar Live", this::toggleLive);
+        moreButton = addTopShortcut(shortcuts, R.drawable.camera_controls, "Abrir controles", this::toggleQuickPanel);
+        topSettings = addTopShortcut(shortcuts, R.drawable.camera_settings, "Configuración", this::showSettings);
+        header.addView(shortcuts, new LinearLayout.LayoutParams(-2, -2));
         cameraIndicators = new LinearLayout(this);
         cameraIndicators.setGravity(Gravity.CENTER);
-        topBar.addView(cameraIndicators, new LinearLayout.LayoutParams(0, -2, 1));
-        shell.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
+        header.addView(cameraIndicators, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams headerLayout = new LinearLayout.LayoutParams(-1, -2);
+        headerLayout.bottomMargin = dp(6);
+        shell.addView(header, headerLayout);
         shell.addView(screen, new LinearLayout.LayoutParams(-1, 0, 1));
 
         FrameLayout frame = new FrameLayout(this);
@@ -246,33 +266,21 @@ public final class CameraActivity extends ComponentActivity {
         viewfinder.setOnTouchListener((view, event) -> {
             if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
                 view.performClick();
-                focusAt(event.getX(), event.getY());
+                if (quickPanel.getVisibility() == View.VISIBLE) hideQuickPanel();
+                else focusAt(event.getX(), event.getY());
             }
             return true;
         });
 
-        moreButton = CaptureUi.control(this, "Controles", view -> {
-            boolean show = quickPanel.getVisibility() != View.VISIBLE;
-            quickPanel.setVisibility(show ? View.VISIBLE : View.GONE);
-            moreButton.setSelected(show);
-            moreButton.setText(show ? "×" : "⠿");
-            moreButton.setContentDescription(show ? "Cerrar controles" : "Abrir controles");
-            if (show) {
-                quickPanel.setAlpha(0f);
-                quickPanel.animate().alpha(1f).setDuration(180).start();
-                if (Build.VERSION.SDK_INT >= 33 && glassBackdrop != null) glassBackdrop.refresh();
-            }
-        });
-        moreButton.setBackground(CaptureUi.liquidGlass(this, false, false));
-
-        moreButton.setText("⠿");
-        moreButton.setTextSize(20);
-        moreButton.setContentDescription("Abrir controles");
-
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(10), dp(8), dp(10), dp(8));
-        panel.setBackgroundColor(Color.TRANSPARENT);
+        panel.setPadding(dp(12), dp(13), dp(12), dp(10));
+        TextView panelTitle = CaptureUi.label(this, "Controles", 16, CaptureUi.text(this));
+        panelTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        panelTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        panelTitle.setPadding(dp(7), 0, 0, dp(4));
+        androidx.core.view.ViewCompat.setAccessibilityHeading(panelTitle, true);
+        panel.addView(panelTitle, new LinearLayout.LayoutParams(-1, -2));
         flashButton = quickControl("⚡", "Flash", this::chooseFlash);
         depthButton = quickControl("ƒ", "Profundidad", this::showPortraitDepth);
         liveButton = quickControl("◎", "Live", this::toggleLive);
@@ -291,16 +299,15 @@ public final class CameraActivity extends ComponentActivity {
             hideQuickPanel();
             if (camera != null) pro.show(this, camera, CameraHardware.isMotoG05() && front, () -> pro.apply(camera));
         });
-        addQuickRow(panel, flashButton, depthButton, liveButton);
-        addQuickRow(panel, timerButton, exposureButton, filterButton);
-        addQuickRow(panel, aspectButton, nightButton, gridButton);
-        hdrButton = quickControl("HDR", "Rango dinámico", this::toggleHdr);
-        addQuickRow(panel, levelButton, formatButton, hdrButton);
+        addQuickRow(panel, flashButton, liveButton, aspectButton);
+        addQuickRow(panel, timerButton, exposureButton, depthButton);
+        addQuickRow(panel, nightButton, formatButton, filterButton);
+        hdrButton = quickControl("HDR", "HDR", this::toggleHdr);
+        addQuickRow(panel, gridButton, levelButton, hdrButton);
         panel.addView(proButton, new LinearLayout.LayoutParams(-1, -2));
-        panel.addView(CaptureUi.control(this, "Configuración completa", view -> showSettings()),
-                new LinearLayout.LayoutParams(-1, -2));
         ScrollView panelScroll = new ScrollView(this);
         panelScroll.addView(panel);
+        panelScroll.setVerticalScrollBarEnabled(false);
         panelScroll.setBackground(CaptureUi.liquidGlass(this, false, true));
         FrameLayout panelSurface = new FrameLayout(this);
         panelSurface.setBackground(CaptureUi.rounded(this, CaptureUi.surface(this), Color.TRANSPARENT, 25));
@@ -313,10 +320,19 @@ public final class CameraActivity extends ComponentActivity {
         panelSurface.addView(panelScroll, new FrameLayout.LayoutParams(-1, -1));
         quickPanel = panelSurface;
         quickPanel.setVisibility(View.GONE);
-        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(landscape ? dp(370) : -1,
-                dp(landscape ? 160 : 350), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        bottom.setMargins(dp(12), 0, dp(12), dp(12));
+        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(landscape ? dp(360) : -1,
+                dp(380), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bottom.setMargins(dp(8), dp(8), dp(8), dp(8));
         frame.addView(quickPanel, bottom);
+        frame.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (b - t != oldB - oldT && b > t) {
+                int height = Math.max(1, Math.min(dp(410), b - t - dp(16)));
+                if (bottom.height != height) {
+                    bottom.height = height;
+                    quickPanel.setLayoutParams(bottom);
+                }
+            }
+        });
 
         permissionButton = CaptureUi.control(this, "Permitir cámara", view -> requestCamera());
         permissionButton.setVisibility(View.GONE);
@@ -350,9 +366,6 @@ public final class CameraActivity extends ComponentActivity {
         modeAction.setTextSize(23);
         controls.addView(modeAction, new FrameLayout.LayoutParams(sideSize, sideSize,
                 Gravity.START | Gravity.CENTER_VERTICAL));
-        moreButton.setPadding(0, 0, 0, 0);
-        controls.addView(moreButton, new FrameLayout.LayoutParams(sideSize, sideSize,
-                Gravity.END | Gravity.CENTER_VERTICAL));
         shutter = CaptureUi.control(this, "", view -> capture());
         shutter.setPadding(0, 0, 0, 0);
         controls.addView(shutter, new FrameLayout.LayoutParams(shutterSize, shutterSize, Gravity.CENTER));
@@ -451,7 +464,7 @@ public final class CameraActivity extends ComponentActivity {
         updateModeAction(canChange);
         updateQuickPanel(canChange);
         if (!canChange) hideQuickPanel();
-        moreButton.setEnabled(canChange && panoramaFrames.isEmpty());
+        updateTopShortcuts(canChange && panoramaFrames.isEmpty());
         switchLens.setEnabled(canChange && panoramaFrames.isEmpty()
                 && (imageCapture != null || videoCapture != null));
         switchLens.setAlpha(switchLens.isEnabled() ? 1f : 0.6f);
@@ -475,10 +488,92 @@ public final class CameraActivity extends ComponentActivity {
         shutter.setAlpha(shutter.isEnabled() ? 1f : 0.43f);
     }
 
+    private android.widget.ImageButton addTopShortcut(LinearLayout row, int icon, String label, Runnable action) {
+        var button = new android.widget.ImageButton(this);
+        var selectable = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, selectable, true)) {
+            button.setBackgroundResource(selectable.resourceId);
+        }
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
+        button.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        button.setImageResource(icon);
+        button.setContentDescription(label);
+        button.setOnClickListener(view -> action.run());
+        row.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return button;
+    }
+
+    private void toggleQuickPanel() {
+        if (quickPanel.getVisibility() == View.VISIBLE) {
+            hideQuickPanel();
+            return;
+        }
+        quickPanel.setVisibility(View.VISIBLE);
+        controlsBack.setEnabled(true);
+        moreButton.setSelected(true);
+        moreButton.setImageResource(R.drawable.camera_controls_close);
+        moreButton.setContentDescription("Cerrar controles");
+        quickPanel.setAlpha(0f);
+        quickPanel.setTranslationY(dp(18));
+        quickPanel.animate().alpha(1f).translationY(0f).setDuration(200).start();
+        if (Build.VERSION.SDK_INT >= 33 && glassBackdrop != null) glassBackdrop.refresh();
+    }
+
+    private void updateTopShortcuts(boolean canChange) {
+        boolean video = isVideoMode();
+        boolean ready = canChange && camera != null;
+        boolean videoTorchDuringRecording = video && recording != null && camera != null
+                && !busy && !videoEffectFailed;
+        boolean flashEnabled = (ready || videoTorchDuringRecording)
+                && (video ? flashAvailable : photoFlashAvailable());
+        boolean flashOn = video ? torchActive() : flashEnabled && photoFlash != ImageCapture.FLASH_MODE_OFF;
+        boolean auto = flashOn && !video && photoFlash == ImageCapture.FLASH_MODE_AUTO;
+        String flashState = auto ? "automático" : flashOn ? "activado" : "desactivado";
+        setTopState(topFlash, auto ? R.drawable.glyph_flash_auto
+                : glyphResource("⚡", flashOn), (video ? "Linterna" : "Flash") + " · " + flashState, flashEnabled);
+        String liveLabel = liveCapture != null ? "Desactivar Live" : liveRequested()
+                ? "Desactivar Live · el lente no admite captura simultánea" : "Activar Live";
+        setTopState(topLive, glyphResource("◎", liveCapture != null), liveLabel,
+                ready && captureMode == Mode.PHOTO);
+        setTopState(topNight, glyphResource("☾", nightActive),
+                nightActive ? "Desactivar modo Noche" : "Activar modo Noche",
+                ready && captureMode == Mode.PHOTO && nightAvailable);
+        moreButton.setEnabled(canChange);
+        topSettings.setEnabled(canChange);
+        moreButton.setAlpha(canChange ? 1f : 0.45f);
+        topSettings.setAlpha(canChange ? 1f : 0.45f);
+    }
+
+    private void setTopState(android.widget.ImageButton button, int icon, String label, boolean enabled) {
+        button.setImageResource(icon);
+        button.setContentDescription(enabled ? label : label + " · no disponible");
+        button.setEnabled(enabled);
+        button.setAlpha(enabled ? 1f : 0.45f);
+    }
+
+    private void cycleQuickFlash() {
+        if (isVideoMode()) {
+            chooseFlash();
+        } else if (photoFlashAvailable()) {
+            setPhotoFlash(switch (photoFlash) {
+                case ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO;
+                case ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON;
+                default -> ImageCapture.FLASH_MODE_OFF;
+            });
+        }
+    }
+
+    private void setPhotoFlash(int mode) {
+        if (!photoFlashAvailable()) return;
+        photoFlash = mode;
+        imageCapture.setFlashMode(mode);
+        updateControls();
+    }
+
     private TextView quickControl(String glyph, String label, Runnable action) {
         TextView button = CaptureUi.control(this, "", view -> action.run());
-        button.setPadding(dp(3), dp(6), dp(3), dp(6));
-        button.setMinHeight(dp(74));
+        button.setPadding(dp(2), dp(5), dp(2), dp(5));
+        button.setMinHeight(dp(84));
         styleShortcut(button, glyph, label, label, true, false);
         return button;
     }
@@ -496,24 +591,18 @@ public final class CameraActivity extends ComponentActivity {
 
     private void styleShortcut(TextView button, String glyph, String label, String description,
                                boolean available, boolean active) {
-        int artwork = glyphResource(glyph, active);
-        if (artwork != 0) {
-            setGlyph(button, artwork, 25);
-            button.setCompoundDrawablePadding(dp(5));
-            button.setText(label);
-        } else {
-            setGlyph(button, 0, 25);
-            var text = new android.text.SpannableString(glyph + "\n" + label);
-            text.setSpan(new android.text.style.RelativeSizeSpan(1.48f), 0, glyph.length(),
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            button.setText(text);
-        }
+        var badge = CameraShortcutArt.badge(this, glyphResource(glyph, active), glyph, active);
+        button.setCompoundDrawablesRelative(null, badge, null, null);
+        button.setCompoundDrawablePadding(dp(5));
+        button.setText(label);
+        button.setTextSize(12);
         button.setContentDescription(description);
         button.setEnabled(available);
-        button.setAlpha(available ? 1f : 0.46f);
+        button.setAlpha(available ? 1f : 0.44f);
         button.setTextColor(active ? CaptureUi.accent(this) : CaptureUi.text(this));
-        button.setBackground(CaptureUi.rounded(this, CaptureUi.withAlpha(active ? CaptureUi.selected(this) : CaptureUi.surface(this), active ? 0xcf : 0xa0),
-                active ? CaptureUi.accent(this) : CaptureUi.withAlpha(CaptureUi.outline(this), 0x77), 16));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(CaptureUi.withAlpha(CaptureUi.accent(this), 0x30)),
+                null, CaptureUi.rounded(this, Color.WHITE, Color.TRANSPARENT, 18)));
     }
 
     private void updateQuickPanel(boolean canChange) {
@@ -548,7 +637,7 @@ public final class CameraActivity extends ComponentActivity {
         styleShortcut(aspectButton, ratio, "Proporción", "Proporción de foto " + ratio,
                 canChange && photo && captureMode != Mode.PANORAMA, false);
         styleShortcut(nightButton, "☾", "Noche", "Modo Noche",
-                ready && nightAvailable && captureMode == Mode.PHOTO && !liveRequested(), nightActive);
+                ready && nightAvailable && captureMode == Mode.PHOTO, nightActive);
         styleShortcut(gridButton, gridGlyph(), "Cuadrícula", "Cuadrícula", canChange, grid);
         styleShortcut(levelButton, "⊖", "Nivelador", level ? "Desactivar nivelador" : "Activar nivelador",
                 canChange, level);
@@ -626,13 +715,8 @@ public final class CameraActivity extends ComponentActivity {
         if (!photoFlashAvailable()) return;
         int[] modes = {ImageCapture.FLASH_MODE_OFF, ImageCapture.FLASH_MODE_AUTO, ImageCapture.FLASH_MODE_ON};
         choose("Flash", new String[]{"Desactivado", "Automático", "Activado"},
-                photoFlash == modes[2] ? 2 : photoFlash == modes[1] ? 1 : 0, choice -> {
-                    if (photoFlashAvailable()) {
-                        photoFlash = modes[choice];
-                        imageCapture.setFlashMode(photoFlash);
-                        updateControls();
-                    }
-                });
+                photoFlash == modes[2] ? 2 : photoFlash == modes[1] ? 1 : 0,
+                choice -> setPhotoFlash(modes[choice]));
     }
 
     private void toggleLevel() {
@@ -645,13 +729,19 @@ public final class CameraActivity extends ComponentActivity {
 
     private void toggleLive() {
         var prefs = CameraSettingsActivity.preferences(this);
-        prefs.edit().putBoolean(CameraSettingsActivity.LIVE, !liveRequested()).apply();
+        boolean enabled = !liveRequested();
+        var editor = prefs.edit().putBoolean(CameraSettingsActivity.LIVE, enabled);
+        if (enabled) editor.putBoolean(NIGHT, false);
+        editor.apply();
         rebindAfterShortcut();
     }
 
     private void toggleNight() {
         var prefs = CameraSettingsActivity.preferences(this);
-        prefs.edit().putBoolean(NIGHT, !prefs.getBoolean(NIGHT, false)).apply();
+        boolean enabled = !prefs.getBoolean(NIGHT, false);
+        var editor = prefs.edit().putBoolean(NIGHT, enabled);
+        if (enabled) editor.putBoolean(CameraSettingsActivity.LIVE, false);
+        editor.apply();
         rebindAfterShortcut();
     }
 
@@ -849,14 +939,9 @@ public final class CameraActivity extends ComponentActivity {
         if (!opening && (isVideoMode() ? videoCapture != null : imageCapture != null)) {
             CaptureFilter active = isVideoMode() ? videoFilter : filter;
             if (active != CaptureFilter.ORIGINAL) addIndicator("◈", "Filtro activo: " + active.label, true);
-            if (liveCapture != null) addIndicator("◎", "Foto Live activa", true);
             if (hdrActive || videoHdrActive) addIndicator("HDR", "HDR activo", true);
-            if (nightActive) addIndicator("☾", "Noche activa", true);
             if (captureMode != Mode.PANORAMA && prefs.getInt("quick_timer", 0) > 0)
                 addIndicator(prefs.getInt("quick_timer", 0) + " s", "Temporizador activo", true);
-            if ((isVideoMode() ? torchActive() : photoFlashAvailable() && photoFlash != ImageCapture.FLASH_MODE_OFF))
-                addIndicator(!isVideoMode() && photoFlash == ImageCapture.FLASH_MODE_AUTO ? "flash-auto" : "⚡",
-                        "Flash activo", true);
             if (captureMode == Mode.PORTRAIT && portraitActive) addIndicator("ƒ", "Retrato activo", true);
             if (prefs.getInt(CameraSettingsActivity.GRID, 1) != 0)
                 addIndicator(gridGlyph(), "Cuadrícula activa", true);
@@ -940,9 +1025,12 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void hideQuickPanel() {
+        if (quickPanel == null || quickPanel.getVisibility() != View.VISIBLE) return;
+        quickPanel.animate().cancel();
         quickPanel.setVisibility(View.GONE);
+        controlsBack.setEnabled(false);
         moreButton.setSelected(false);
-        moreButton.setText("⠿");
+        moreButton.setImageResource(R.drawable.camera_controls);
         moreButton.setContentDescription("Abrir controles");
     }
 
