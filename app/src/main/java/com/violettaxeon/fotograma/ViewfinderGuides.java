@@ -20,6 +20,11 @@ final class ViewfinderGuides extends View implements SensorEventListener {
     private boolean level;
     private float roll = Float.NaN;
     private float aspect;
+    private float focusX, focusY;
+    private boolean focusVisible;
+    private boolean focusConfirmed;
+    private int focusRequest;
+    private final Runnable hideFocus = this::hideFocusMarker;
 
     ViewfinderGuides(Context context) {
         super(context);
@@ -49,6 +54,46 @@ final class ViewfinderGuides extends View implements SensorEventListener {
         if (sensors != null) sensors.unregisterListener(this);
         roll = Float.NaN;
         hasSample = false;
+        hideFocusMarker();
+    }
+
+    boolean containsPreviewPoint(float x, float y) {
+        float width = getWidth();
+        float height = getHeight();
+        if (aspect > 0f) {
+            width = Math.min(width, height * aspect);
+            height = width / aspect;
+        }
+        return Math.abs(x - getWidth() / 2f) <= width / 2
+                && Math.abs(y - getHeight() / 2f) <= height / 2;
+    }
+
+    int showFocus(float x, float y) {
+        removeCallbacks(hideFocus);
+        focusX = x;
+        focusY = y;
+        focusVisible = true;
+        focusConfirmed = false;
+        postDelayed(hideFocus, 2200);
+        invalidate();
+        return ++focusRequest;
+    }
+
+    void finishFocus(int request, boolean confirmed) {
+        if (!focusVisible || request != focusRequest) return;
+        focusConfirmed = confirmed;
+        invalidate();
+        if (confirmed) {
+            removeCallbacks(hideFocus);
+            postDelayed(hideFocus, 1050);
+        }
+    }
+
+    void hideFocusMarker() {
+        removeCallbacks(hideFocus);
+        focusVisible = false;
+        focusRequest++;
+        invalidate();
     }
 
     @Override
@@ -82,6 +127,20 @@ final class ViewfinderGuides extends View implements SensorEventListener {
             canvas.rotate(roll);
             canvas.drawLine(-w * 0.13f, 0, w * 0.13f, 0, paint);
             canvas.restore();
+        }
+        if (focusVisible) {
+            int radius = CaptureUi.dp(getContext(), 28);
+            int stroke = CaptureUi.dp(getContext(), 2);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(stroke + CaptureUi.dp(getContext(), 2));
+            paint.setColor(0xb0202020);
+            canvas.drawRoundRect(focusX - radius, focusY - radius, focusX + radius, focusY + radius,
+                    CaptureUi.dp(getContext(), 8), CaptureUi.dp(getContext(), 8), paint);
+            paint.setStrokeWidth(stroke);
+            paint.setColor(focusConfirmed ? CaptureUi.accent(getContext()) : 0xfffafafa);
+            canvas.drawRoundRect(focusX - radius, focusY - radius, focusX + radius, focusY + radius,
+                    CaptureUi.dp(getContext(), 8), CaptureUi.dp(getContext(), 8), paint);
+            paint.setStyle(Paint.Style.FILL);
         }
     }
 

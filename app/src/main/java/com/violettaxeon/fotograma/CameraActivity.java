@@ -106,7 +106,6 @@ public final class CameraActivity extends ComponentActivity {
     private boolean recordingPaused;
     private boolean pausePending;
     private int portraitStrength = 100;
-    private LinearLayout cameraIndicators;
     private HorizontalScrollView modeScroll;
     private Mode centeredMode;
     private TextView proButton;
@@ -138,6 +137,7 @@ public final class CameraActivity extends ComponentActivity {
     private TextView switchLens;
     private TextView permissionButton;
     private ViewfinderGuides guides;
+    private FocusExposureControl focusExposure;
     private ProcessCameraProvider provider;
     private ImageCapture imageCapture;
     private VideoCapture<Recorder> videoCapture;
@@ -228,9 +228,6 @@ public final class CameraActivity extends ComponentActivity {
         CaptureUi.fitSystemBars(shell, 10);
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout shortcuts = new LinearLayout(this);
         shortcuts.setGravity(Gravity.CENTER);
         shortcuts.setPadding(dp(3), 0, dp(3), 0);
@@ -238,15 +235,11 @@ public final class CameraActivity extends ComponentActivity {
         topNight = addTopShortcut(shortcuts, R.drawable.glyph_night_off, "Activar modo Noche", this::toggleNight);
         topFlash = addTopShortcut(shortcuts, R.drawable.glyph_flash_off, "Cambiar Flash", this::cycleQuickFlash);
         topLive = addTopShortcut(shortcuts, R.drawable.glyph_live_off, "Activar Live", this::toggleLive);
-        moreButton = addTopShortcut(shortcuts, R.drawable.camera_controls, "Abrir controles", this::toggleQuickPanel);
         topSettings = addTopShortcut(shortcuts, R.drawable.camera_settings, "Configuración", this::showSettings);
-        header.addView(shortcuts, new LinearLayout.LayoutParams(-2, -2));
-        cameraIndicators = new LinearLayout(this);
-        cameraIndicators.setGravity(Gravity.CENTER);
-        header.addView(cameraIndicators, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout.LayoutParams headerLayout = new LinearLayout.LayoutParams(-1, -2);
+        LinearLayout.LayoutParams headerLayout = new LinearLayout.LayoutParams(-2, -2);
+        headerLayout.gravity = Gravity.CENTER_HORIZONTAL;
         headerLayout.bottomMargin = dp(6);
-        shell.addView(header, headerLayout);
+        shell.addView(shortcuts, headerLayout);
         shell.addView(screen, new LinearLayout.LayoutParams(-1, 0, 1));
 
         FrameLayout frame = new FrameLayout(this);
@@ -262,15 +255,23 @@ public final class CameraActivity extends ComponentActivity {
         guides = new ViewfinderGuides(this);
         configureGuides();
         frame.addView(guides, new FrameLayout.LayoutParams(-1, -1));
+        focusExposure = new FocusExposureControl(this);
+        frame.addView(focusExposure, new FrameLayout.LayoutParams(dp(94), -2, Gravity.TOP | Gravity.LEFT));
         guides.resume();
-        viewfinder.setOnTouchListener((view, event) -> {
-            if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
-                view.performClick();
+        var taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(android.view.MotionEvent event) {
+                return true;
+            }
+
+            @Override public boolean onSingleTapUp(android.view.MotionEvent event) {
+                viewfinder.performClick();
                 if (quickPanel.getVisibility() == View.VISIBLE) hideQuickPanel();
                 else focusAt(event.getX(), event.getY());
+                return true;
             }
-            return true;
         });
+        taps.setIsLongpressEnabled(false);
+        viewfinder.setOnTouchListener((view, event) -> taps.onTouchEvent(event));
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -297,7 +298,12 @@ public final class CameraActivity extends ComponentActivity {
         formatButton = quickControl("JPEG", "Formato", this::chooseFormat);
         proButton = quickControl("±", "Pro", () -> {
             hideQuickPanel();
-            if (camera != null) pro.show(this, camera, CameraHardware.isMotoG05() && front, () -> pro.apply(camera));
+            if (camera != null) {
+                pro.show(this, camera, CameraHardware.isMotoG05() && front, () -> {
+                    focusExposure.reset();
+                    pro.apply(camera);
+                });
+            }
         });
         addQuickRow(panel, flashButton, liveButton, aspectButton);
         addQuickRow(panel, timerButton, exposureButton, depthButton);
@@ -364,8 +370,14 @@ public final class CameraActivity extends ComponentActivity {
         modeAction = CaptureUi.control(this, "", view -> runModeAction());
         modeAction.setPadding(0, 0, 0, 0);
         modeAction.setTextSize(23);
-        controls.addView(modeAction, new FrameLayout.LayoutParams(sideSize, sideSize,
+        int actionSize = dp(56);
+        controls.addView(modeAction, new FrameLayout.LayoutParams(actionSize, actionSize,
                 Gravity.START | Gravity.CENTER_VERTICAL));
+        moreButton = shortcutButton(R.drawable.camera_controls, "Abrir controles", this::toggleQuickPanel);
+        moreButton.setPadding(dp(11), dp(11), dp(11), dp(11));
+        moreButton.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this), CaptureUi.outline(this), 28));
+        controls.addView(moreButton, new FrameLayout.LayoutParams(actionSize, actionSize,
+                Gravity.END | Gravity.CENTER_VERTICAL));
         shutter = CaptureUi.control(this, "", view -> capture());
         shutter.setPadding(0, 0, 0, 0);
         controls.addView(shutter, new FrameLayout.LayoutParams(shutterSize, shutterSize, Gravity.CENTER));
@@ -460,10 +472,11 @@ public final class CameraActivity extends ComponentActivity {
             centeredMode = captureMode;
             centerMode();
         }
-        updateIndicators();
         updateModeAction(canChange);
         updateQuickPanel(canChange);
-        if (!canChange) hideQuickPanel();
+        if (!canChange) {
+            hideQuickPanel();
+        }
         updateTopShortcuts(canChange && panoramaFrames.isEmpty());
         switchLens.setEnabled(canChange && panoramaFrames.isEmpty()
                 && (imageCapture != null || videoCapture != null));
@@ -489,6 +502,12 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private android.widget.ImageButton addTopShortcut(LinearLayout row, int icon, String label, Runnable action) {
+        var button = shortcutButton(icon, label, action);
+        row.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return button;
+    }
+
+    private android.widget.ImageButton shortcutButton(int icon, String label, Runnable action) {
         var button = new android.widget.ImageButton(this);
         var selectable = new android.util.TypedValue();
         if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, selectable, true)) {
@@ -499,7 +518,6 @@ public final class CameraActivity extends ComponentActivity {
         button.setImageResource(icon);
         button.setContentDescription(label);
         button.setOnClickListener(view -> action.run());
-        row.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
         return button;
     }
 
@@ -508,6 +526,8 @@ public final class CameraActivity extends ComponentActivity {
             hideQuickPanel();
             return;
         }
+        focusExposure.hide();
+        guides.hideFocusMarker();
         quickPanel.setVisibility(View.VISIBLE);
         controlsBack.setEnabled(true);
         moreButton.setSelected(true);
@@ -807,6 +827,11 @@ public final class CameraActivity extends ComponentActivity {
     private void chooseExposure() {
         Camera active = camera;
         if (active == null) return;
+        if (focusExposure.isLocked()) {
+            android.widget.Toast.makeText(this, "Toca el visor y abre el candado para ajustar la exposición",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
         var state = active.getCameraInfo().getExposureState();
         if (!state.isExposureCompensationSupported()) return;
         int lower = state.getExposureCompensationRange().getLower();
@@ -865,8 +890,6 @@ public final class CameraActivity extends ComponentActivity {
             case PHOTO, PRO -> glyphResource("⊖", level);
             default -> 0;
         };
-        setGlyph(modeAction, artwork, 23);
-        modeAction.setPadding(0, artwork == 0 ? 0 : dp(12), 0, 0);
         modeAction.setText(isVideoMode() ? (recordingPaused ? "▶" : "Ⅱ") : "");
         modeAction.setContentDescription(switch (captureMode) {
             case PORTRAIT -> "Profundidad de desenfoque";
@@ -875,8 +898,10 @@ public final class CameraActivity extends ComponentActivity {
         });
         boolean highlighted = recordingPaused || ((captureMode == Mode.PHOTO || captureMode == Mode.PRO) && level);
         modeAction.setTextColor(highlighted ? CaptureUi.accent(this) : CaptureUi.text(this));
-        modeAction.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this),
-                highlighted ? CaptureUi.accent(this) : CaptureUi.outline(this), 28));
+        var shape = CaptureUi.rounded(this, CaptureUi.raised(this),
+                highlighted ? CaptureUi.accent(this) : CaptureUi.outline(this), 28);
+        modeAction.setBackground(artwork == 0 ? shape
+                : CameraShortcutArt.centeredIcon(shape, getDrawable(artwork), dp(34)));
         modeAction.setAlpha(modeAction.isEnabled() ? 1f : 0.45f);
     }
 
@@ -923,51 +948,6 @@ public final class CameraActivity extends ComponentActivity {
         return extensions.getCameraExtensionsControl(camera.getCameraControl());
     }
 
-    private void updateIndicators() {
-        cameraIndicators.removeAllViews();
-        var prefs = CameraSettingsActivity.preferences(this);
-        int aspect = prefs.getInt(CameraSettingsActivity.ASPECT, 0);
-        if (!isVideoMode()) {
-            String ratio = captureMode == Mode.PANORAMA ? "4:3" : switch (aspect) {
-                case 1 -> "16:9";
-                case 2 -> "1:1";
-                case 3 -> "▣";
-                default -> "4:3";
-            };
-            addIndicator(ratio, "Proporción de foto " + ratio, false);
-        }
-        if (!opening && (isVideoMode() ? videoCapture != null : imageCapture != null)) {
-            CaptureFilter active = isVideoMode() ? videoFilter : filter;
-            if (active != CaptureFilter.ORIGINAL) addIndicator("◈", "Filtro activo: " + active.label, true);
-            if (hdrActive || videoHdrActive) addIndicator("HDR", "HDR activo", true);
-            if (captureMode != Mode.PANORAMA && prefs.getInt("quick_timer", 0) > 0)
-                addIndicator(prefs.getInt("quick_timer", 0) + " s", "Temporizador activo", true);
-            if (captureMode == Mode.PORTRAIT && portraitActive) addIndicator("ƒ", "Retrato activo", true);
-            if (prefs.getInt(CameraSettingsActivity.GRID, 1) != 0)
-                addIndicator(gridGlyph(), "Cuadrícula activa", true);
-            if (prefs.getBoolean(CameraSettingsActivity.LEVEL, false))
-                addIndicator("⊖", "Nivelador activo", true);
-        }
-    }
-
-    private void addIndicator(String glyph, String description, boolean highlighted) {
-        int artwork = glyphResource(glyph, highlighted);
-        if (artwork != 0) {
-            var icon = new android.widget.ImageView(this);
-            icon.setImageResource(artwork);
-            icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-            icon.setPadding(dp(4), dp(5), dp(4), dp(5));
-            icon.setContentDescription(description);
-            cameraIndicators.addView(icon, new LinearLayout.LayoutParams(dp(30), dp(32)));
-        } else {
-            TextView indicator = CaptureUi.label(this, glyph, 12, highlighted ? CaptureUi.accent(this) : CaptureUi.text(this));
-            indicator.setContentDescription(description);
-            indicator.setMinWidth(dp(34));
-            indicator.setMinHeight(dp(32));
-            cameraIndicators.addView(indicator);
-        }
-    }
-
     private String gridGlyph() {
         return switch (CameraSettingsActivity.preferences(this).getInt(CameraSettingsActivity.GRID, 1)) {
             case 2 -> "3×4";
@@ -997,17 +977,6 @@ public final class CameraActivity extends ComponentActivity {
             case "⊖" -> active ? R.drawable.glyph_level_on : R.drawable.glyph_level_off;
             default -> 0;
         };
-    }
-
-    private void setGlyph(TextView button, int artwork, int size) {
-        android.graphics.drawable.Drawable icon = artwork == 0 ? null : getDrawable(artwork);
-        if (icon != null) {
-            int edge = dp(size);
-            int w = icon.getIntrinsicWidth(), h = icon.getIntrinsicHeight();
-            int longest = Math.max(w, h);
-            icon.setBounds(0, 0, Math.max(1, edge * w / longest), Math.max(1, edge * h / longest));
-        }
-        button.setCompoundDrawablesRelative(null, icon, null, null);
     }
 
     private boolean isVideoMode() {
@@ -1068,13 +1037,39 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void focusAt(float x, float y) {
-        if (camera == null || opening || (front && CameraHardware.isMotoG05())) return;
+        Camera active = camera;
+        if (active == null || opening || busy) return;
+        if (!guides.containsPreviewPoint(x, y)) return;
         var point = viewfinder.getMeteringPointFactory().createPoint(x, y);
-        var focus = new FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF);
-        if (captureMode == Mode.PRO && pro.locksFocus()) focus.disableAutoCancel();
-        if (camera.getCameraInfo().isFocusMeteringSupported(focus.build())) {
-            camera.getCameraControl().startFocusAndMetering(focus.build());
-        }
+        focusExposure.showAt(active, x, y);
+
+        var info = active.getCameraInfo();
+        int af = FocusMeteringAction.FLAG_AF;
+        int ae = FocusMeteringAction.FLAG_AE;
+        boolean autofocus = !(front && CameraHardware.isMotoG05())
+                && info.isFocusMeteringSupported(new FocusMeteringAction.Builder(point, af).build());
+        boolean lockFocus = autofocus && captureMode == Mode.PRO && pro.locksFocus();
+        boolean exposure = !lockFocus && !focusExposure.isLocked()
+                && info.isFocusMeteringSupported(new FocusMeteringAction.Builder(point, ae).build());
+        int flags = (autofocus ? af : 0) | (exposure ? ae : 0);
+        if (flags == 0) return;
+
+        var action = new FocusMeteringAction.Builder(point, flags);
+        if (lockFocus) action.disableAutoCancel();
+        int request = guides.showFocus(x, y);
+        var focus = active.getCameraControl().startFocusAndMetering(action.build());
+        focus.addListener(() -> {
+            if (active != camera || isDestroyed()) return;
+            try {
+                boolean focused = focus.get().isFocusSuccessful();
+                guides.finishFocus(request, !autofocus || focused);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                guides.finishFocus(request, false);
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException error) {
+                guides.finishFocus(request, false);
+            }
+        }, ContextCompat.getMainExecutor(this));
     }
 
     private void showFilters() {
@@ -1138,6 +1133,8 @@ public final class CameraActivity extends ComponentActivity {
             return;
         }
         opening = true;
+        guides.hideFocusMarker();
+        focusExposure.reset();
         camera = null;
         imageCapture = null;
         videoCapture = null;
@@ -1746,6 +1743,7 @@ public final class CameraActivity extends ComponentActivity {
         }
         cancelLocationRequest();
         if (guides != null) guides.pause();
+        if (focusExposure != null) focusExposure.hide();
         if (quickPanel != null) hideQuickPanel();
         super.onStop();
     }

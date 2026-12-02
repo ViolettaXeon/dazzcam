@@ -8,7 +8,7 @@ Cámara Android con controles translúcidos, filtros de foto y una biblioteca pr
 
 ## Controles de cámara
 
-En la barra superior puedes cambiar Flash o Linterna, Live y Noche. El botón de seis puntos abre el panel inferior, que reúne Flash o Linterna, Profundidad, Live, Temporizador, Exposición, Estilos, Proporción, Noche, Cuadrícula, Nivelador y Formato. Las opciones de Noche y desenfoque dependen de las extensiones que anuncie el lente. Formato ajusta el tamaño de salida JPEG o la calidad de video MP4.
+En la barra superior puedes cambiar Flash o Linterna, Live y Noche. El botón de seis puntos a la derecha del obturador abre el panel inferior, que reúne Flash o Linterna, Profundidad, Live, Temporizador, Exposición, Estilos, Proporción, Noche, Cuadrícula, Nivelador y Formato. Las opciones de Noche y desenfoque dependen de las extensiones que anuncie el lente. Formato ajusta el tamaño de salida JPEG o la calidad de video MP4.
 
 - **Configuración.** Toca el engranaje junto a los controles superiores para elegir la proporción de foto, la calidad de video, las guías, el nivelador y la ubicación aproximada. Las opciones de video dependen del lente.
 - **Pro.** Ajusta ISO y obturación si el sensor lo permite, compensación EV en exposición automática, contraste y balance de blancos. Toca el visor para enfocar. En Pro puedes mantener bloqueado ese enfoque.

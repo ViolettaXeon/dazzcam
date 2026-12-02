@@ -18,23 +18,27 @@ final class CameraShortcutArt {
         int iconSize = CaptureUi.dp(context, 27);
         int color = active ? CaptureUi.accent(context) : CaptureUi.text(context);
         Drawable icon = resource == 0 ? new TextMark(symbol, color) : context.getDrawable(resource);
-        var layers = new LayerDrawable(new Drawable[]{
-                CaptureUi.rounded(context,
-                        CaptureUi.withAlpha(active ? CaptureUi.selected(context) : CaptureUi.base(context), 0xdd),
-                        CaptureUi.withAlpha(active ? CaptureUi.accent(context) : CaptureUi.outline(context), 0xae),
-                        28),
-                icon
-        });
-        layers.setLayerGravity(1, Gravity.CENTER);
-        if (resource == 0) {
-            layers.setLayerSize(1, size, size);
-        } else {
-            int width = icon.getIntrinsicWidth(), height = icon.getIntrinsicHeight();
-            int edge = Math.max(width, height);
-            layers.setLayerSize(1, Math.max(1, iconSize * width / edge),
-                    Math.max(1, iconSize * height / edge));
-        }
+        var background = CaptureUi.rounded(context,
+                CaptureUi.withAlpha(active ? CaptureUi.selected(context) : CaptureUi.base(context), 0xdd),
+                CaptureUi.withAlpha(active ? CaptureUi.accent(context) : CaptureUi.outline(context), 0xae),
+                28);
+        var layers = resource == 0 ? centeredLayers(background, icon, size, size)
+                : centeredIcon(background, icon, iconSize);
         layers.setBounds(0, 0, size, size);
+        return layers;
+    }
+
+    static LayerDrawable centeredIcon(Drawable background, Drawable icon, int size) {
+        int width = icon.getIntrinsicWidth(), height = icon.getIntrinsicHeight();
+        int edge = Math.max(width, height);
+        return centeredLayers(background, icon, Math.max(1, size * width / edge),
+                Math.max(1, size * height / edge));
+    }
+
+    private static LayerDrawable centeredLayers(Drawable background, Drawable icon, int width, int height) {
+        var layers = new LayerDrawable(new Drawable[]{background, icon});
+        layers.setLayerGravity(1, Gravity.CENTER);
+        layers.setLayerSize(1, width, height);
         return layers;
     }
 
