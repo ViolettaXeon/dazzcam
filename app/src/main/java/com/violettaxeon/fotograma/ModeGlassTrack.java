@@ -50,7 +50,7 @@ final class ModeGlassTrack extends LinearLayout {
                 CaptureUi.withAlpha(CaptureUi.base(context), 0xb5),
                 CaptureUi.withAlpha(CaptureUi.raised(context), 0xbf)
         });
-        rail.setCornerRadius(CaptureUi.dp(context, 24));
+        rail.setCornerRadius(CaptureUi.dp(context, 22));
         rail.setStroke(CaptureUi.dp(context, 1), CaptureUi.withAlpha(reflection, 0x66));
         return rail;
     }

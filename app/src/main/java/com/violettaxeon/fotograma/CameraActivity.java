@@ -368,12 +368,13 @@ public final class CameraActivity extends ComponentActivity {
         switchLens.setContentDescription("Cambiar cámara");
         for (TextView side : new TextView[]{gallery, switchLens}) {
             side.setPadding(0, 0, 0, 0);
-            side.setTextSize(22);
-            side.setBackground(CaptureUi.liquidGlass(this, false, false));
+            side.setTextSize(26);
+            side.setBackground(dockButtonBackground());
         }
         switchLens.setBackground(CameraShortcutArt.centeredIcon(switchLens.getBackground(),
-                getDrawable(R.drawable.camera_switch_lens), dp(27)));
-        int sideSize = dp(46);
+                getDrawable(R.drawable.camera_switch_lens), dp(33)));
+        int screenWidth = getResources().getConfiguration().screenWidthDp;
+        int sideSize = dp(screenWidth < 320 ? 52 : 58);
         modeAction = CaptureUi.control(this, "", view -> runModeAction());
         modeAction.setPadding(0, 0, 0, 0);
         modeAction.setTextSize(23);
@@ -406,7 +407,7 @@ public final class CameraActivity extends ComponentActivity {
         for (Mode option : Mode.values()) {
             TextView button = CaptureUi.control(this, option.label, view -> selectMode(option));
             button.setText(option.label.toUpperCase(java.util.Locale.ROOT));
-            button.setMinHeight(dp(42));
+            button.setMinHeight(dp(40));
             button.setTextSize(11);
             button.setMaxLines(1);
             button.setPadding(dp(2), 0, dp(2), 0);
@@ -420,9 +421,9 @@ public final class CameraActivity extends ComponentActivity {
         modeScroll.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             int width = r - l;
             if (width != oldR - oldL && width > 0) {
-                int slot = width / 3;
+                int slot = Math.max(dp(48), width / 3);
                 for (TextView button : modeButtons.values()) {
-                    button.setLayoutParams(new LinearLayout.LayoutParams(slot, dp(44)));
+                    button.setLayoutParams(new LinearLayout.LayoutParams(slot, dp(40)));
                 }
                 // Half a slot leaves a neighboring mode visible at either end.
                 int edge = slot / 2;
@@ -437,15 +438,15 @@ public final class CameraActivity extends ComponentActivity {
         modeDock.setGravity(Gravity.CENTER_VERTICAL);
         modeDock.addView(gallery, new LinearLayout.LayoutParams(sideSize, sideSize));
         var modeGlass = new CameraGlassSurface(viewfinder, modeScroll, false);
-        modeGlass.setBackground(CaptureUi.rounded(this, Color.TRANSPARENT, Color.TRANSPARENT, 24));
+        modeGlass.setBackground(CaptureUi.rounded(this, Color.TRANSPARENT, Color.TRANSPARENT, 22));
         modeGlass.setVisibility(View.VISIBLE);
-        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(0, dp(48), 1);
+        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(0, dp(44), 1);
         strip.setMarginStart(dp(8));
         strip.setMarginEnd(dp(8));
         modeDock.addView(modeGlass, strip);
         modeDock.addView(switchLens, new LinearLayout.LayoutParams(sideSize, sideSize));
         modeDock.setPadding(0, dp(3), 0, 0);
-        int modeDockWidth = getResources().getConfiguration().screenWidthDp > 400 ? dp(368) : -1;
+        int modeDockWidth = screenWidth >= 368 ? dp(348) : -1;
         var dockLayout = new LinearLayout.LayoutParams(modeDockWidth, -2);
         dockLayout.gravity = Gravity.CENTER_HORIZONTAL;
         shell.addView(modeDock, dockLayout);
@@ -966,6 +967,12 @@ public final class CameraActivity extends ComponentActivity {
                 ready && (captureMode == Mode.PHOTO || isVideoMode()), hdrActive || videoHdrActive);
     }
 
+    private android.graphics.drawable.GradientDrawable dockButtonBackground() {
+        var glass = CaptureUi.liquidGlass(this, false, false);
+        glass.setCornerRadius(dp(30));
+        return glass;
+    }
+
     private void refreshGalleryThumbnail() {
         if (gallery == null) return;
         File previous = thumbnailSource;
@@ -990,7 +997,7 @@ public final class CameraActivity extends ComponentActivity {
                 thumbnailSource = latest;
                 if (thumbnail == null) {
                     gallery.setText("▧");
-                    gallery.setBackground(CaptureUi.liquidGlass(this, false, false));
+                    gallery.setBackground(dockButtonBackground());
                 } else {
                     var cropped = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(
                             getResources(), thumbnail);
