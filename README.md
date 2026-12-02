@@ -2,7 +2,7 @@
 
 Cámara Android con controles translúcidos, filtros de foto y una biblioteca privada. En el primer inicio aparece una guía de uso. Después, la app abre directamente en el visor en vertical u horizontal.
 
-- **Foto.** Elige Original, 16 mm, Blanco y negro, Luz fría, Baja exposición, HOGA, CCD R, Classic U, Inst C o CPM35 desde **Controles → Estilos**. El filtro se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
+- **Foto.** El filtro se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
 - **Video.** Cambia a Video y pulsa el disparador para empezar o detener la grabación. Puedes elegir Original, VHS, 8 mm, Slide P, V FunS o V Classic desde **Controles → Estilos**. La app graba con audio si le concedes acceso al micrófono. Si lo deniegas, guarda video silencioso.
 - **Biblioteca.** Abre una foto o un video para verlo. Pulsa **Exportar a la galería** para guardar una copia en `Pictures/Fotograma` o `Movies/Fotograma`. Las capturas privadas se eliminan al desinstalar la app o borrar sus datos.
 
@@ -11,6 +11,7 @@ Cámara Android con controles translúcidos, filtros de foto y una biblioteca pr
 Arriba a la izquierda está Formato y a la derecha están Flash o Linterna, Live y Configuración. Expande los accesos de la derecha para ver Noche y Proporción. El botón de seis puntos a la derecha del obturador abre el panel inferior, que reúne Flash o Linterna, Profundidad, Live, Temporizador, Exposición, Estilos, Proporción, Noche, Cuadrícula, Nivelador, Formato y HDR. En Video, Formato ajusta la calidad de MP4.
 
 - **Selección rápida.** Temporizador, Live, Proporción y Flash abren un panel bajo el obturador. Exposición, Profundidad y HDR se ajustan en una escala. La flecha vuelve al panel desde el que abriste el ajuste.
+- **Estilos.** Abre **Controles → Estilos** y desplázate por las secciones Video y Foto. Cada sección guarda su propia selección. Los estilos de foto incluyen tonos de película, marcos, una hoja de contacto y simulaciones de infrarrojo y separación RGB.
 - **Formato de imagen.** JPEG está disponible. El selector muestra HEIF y RAW como opciones inactivas. Mantén pulsado JPEG en el visor o en el selector para elegir un máximo de 1200, 1800 o 2400 píxeles en el lado largo.
 - **Configuración.** Toca el engranaje junto a los controles superiores para elegir la proporción de foto, la calidad de video, las guías, el nivelador y la ubicación aproximada. Las opciones de video dependen del lente.
 - **Pro.** Toca un ajuste en la fila del visor para abrir su escala. Puedes cambiar enfoque, balance de blancos, obturación, ISO, compensación EV y contraste. Los valores manuales dependen del lente. ISO y obturación pasan juntos de automático a manual. En AF bloqueado, toca el visor para fijar el enfoque.
@@ -18,7 +19,7 @@ Arriba a la izquierda está Formato y a la derecha están Flash o Linterna, Live
 - **Retrato.** Toca `ƒ` para ajustar el desenfoque. Si el lente carece de una extensión de retrato con intensidad ajustable, Fotograma usa un modelo incluido en la app para distinguir a las personas del fondo al guardar. El análisis se realiza en el teléfono. El ajuste 0 desactiva el desenfoque.
 - **HDR.** Fotograma usa la extensión de HDR o la escena HDR de Camera2 cuando el lente la ofrece. La foto se revela como JPEG. Activar HDR de foto en los controles desactiva Live y Noche. El video usa HLG de 10 bits con el filtro Original cuando el lente y el codificador lo permiten.
 - **Foto Live.** Después de tocar el disparador, Fotograma graba un clip silencioso de unos tres segundos y toma la foto durante el clip. Puedes reproducirlo desde la foto en Biblioteca y exportar el JPEG y el MP4 por separado. Live y HDR de foto son modos de captura alternativos.
-- **Panorámica.** Toma tres fotos de izquierda a derecha y deja aproximadamente un tercio de solape entre tomas. Fotograma alinea y une las tres imágenes.
+- **Panorámica.** Toma tres fotos de izquierda a derecha y deja aproximadamente un tercio de solape entre tomas. Fotograma une las tres imágenes y aplica el estilo elegido a la panorámica resultante.
 - **Metadatos.** En la biblioteca, pulsa **Metadatos** para ver el filtro y HDR aplicados, los datos EXIF disponibles y la ubicación, si se autorizó y se obtuvo. Fotograma conserva ISO y exposición de la foto cuando los proporciona la cámara.
 
 ## Abrir en Android Studio

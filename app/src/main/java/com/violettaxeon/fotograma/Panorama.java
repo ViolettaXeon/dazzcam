@@ -14,7 +14,7 @@ import java.util.List;
 final class Panorama {
     private Panorama() {}
 
-    static void stitch(List<File> images, File destination) throws IOException {
+    static void stitch(List<File> images, File destination, CaptureFilter filter) throws IOException {
         Bitmap[] photos = new Bitmap[images.size()];
         Bitmap result = null;
         try {
@@ -43,6 +43,11 @@ final class Panorama {
                 int end = i == photos.length - 1 ? right : seam(x[i] + photos[i].getWidth(), x[i + 1]);
                 Rect source = new Rect(start - x[i], top - y[i], end - x[i], bottom - y[i]);
                 canvas.drawBitmap(photos[i], source, new Rect(start, 0, end, bottom - top), paint);
+            }
+            Bitmap filtered = FilmPhoto.applyFilter(result, filter);
+            if (filtered != result) {
+                result.recycle();
+                result = filtered;
             }
             try (var stream = new FileOutputStream(destination)) {
                 if (!result.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {

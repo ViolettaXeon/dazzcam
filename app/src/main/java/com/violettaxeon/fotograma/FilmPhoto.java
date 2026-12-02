@@ -28,27 +28,10 @@ final class FilmPhoto {
             if (enhanceNight) NightPhoto.enhance(photo);
             var portrait = backgroundBlur > 0 ? PortraitPhoto.blurBackground(photo, backgroundBlur)
                     : PortraitPhoto.Result.SKIPPED;
-            Random random = new Random();
-            switch (filter) {
-                case ORIGINAL -> { }
-                default -> throw new IllegalArgumentException("Expected a photo filter");
-                case FILM, MONO, COOL -> applyEffect(photo, filter, random);
-                case LOW_EXPOSURE -> applyLowExposure(photo, random);
-                case CCD_R -> applyVintage(photo, new VintageLook(0.28f, 0.002f, 1.18f,
-                        1.04f, 0.98f, 1.04f, 0.020f, 0.19f, 0.09f), random);
-                case CLASSIC_U -> applyVintage(photo, new VintageLook(0.19f, 0.021f, 1.08f,
-                        1.08f, 1.01f, 0.89f, 0.10f, 0.15f, 0f), random);
-                case INST_C -> {
-                    applyVintage(photo, new VintageLook(-0.11f, 0.055f, 0.78f,
-                            1.03f, 0.99f, 0.91f, 0.050f, 0.09f, 0f), random);
-                    Bitmap framed = addInstantFrame(photo);
-                    photo.recycle();
-                    photo = framed;
-                }
-                case HOGA -> applyVintage(photo, new VintageLook(0.23f, 0.020f, 0.92f,
-                        1.08f, 0.93f, 0.96f, 0.13f, 0.43f, 0f), random);
-                case CPM35 -> applyVintage(photo, new VintageLook(0.09f, 0.026f, 0.88f,
-                        0.98f, 1.03f, 1.04f, 0.073f, 0.13f, 0f), random);
+            Bitmap filtered = applyFilter(photo, filter);
+            if (filtered != photo) {
+                photo.recycle();
+                photo = filtered;
             }
             if (contrast != 0f) applyContrast(photo, contrast);
             try (OutputStream output = new FileOutputStream(destination)) {
@@ -60,6 +43,38 @@ final class FilmPhoto {
         } finally {
             photo.recycle();
         }
+    }
+
+    // The caller owns the input and any replacement returned by a frame effect.
+    static Bitmap applyFilter(Bitmap photo, CaptureFilter filter) {
+        Random random = new Random();
+        switch (filter) {
+            case ORIGINAL -> { }
+            default -> throw new IllegalArgumentException("Expected a photo filter");
+            case FILM, MONO, COOL -> applyEffect(photo, filter, random);
+            case LOW_EXPOSURE -> applyLowExposure(photo, random);
+            case CCD_R -> applyVintage(photo, new VintageLook(0.28f, 0.002f, 1.18f,
+                    1.04f, 0.98f, 1.04f, 0.020f, 0.19f, 0.09f), random);
+            case CLASSIC_U -> applyVintage(photo, new VintageLook(0.19f, 0.021f, 1.08f,
+                    1.08f, 1.01f, 0.89f, 0.10f, 0.15f, 0f), random);
+            case INST_C -> {
+                applyVintage(photo, new VintageLook(-0.11f, 0.055f, 0.78f,
+                        1.03f, 0.99f, 0.91f, 0.050f, 0.09f, 0f), random);
+                return addInstantFrame(photo);
+            }
+            case HOGA -> applyVintage(photo, new VintageLook(0.23f, 0.020f, 0.92f,
+                    1.08f, 0.93f, 0.96f, 0.13f, 0.43f, 0f), random);
+            case CPM35 -> applyVintage(photo, new VintageLook(0.09f, 0.026f, 0.88f,
+                    0.98f, 1.03f, 1.04f, 0.073f, 0.13f, 0f), random);
+            case IR -> applyInfraredLook(photo, random);
+            case D3D -> applyColorSeparation(photo);
+            case DQS, GRF, D_SLIDE, FXN_R, S_CLASSIC, S_67, FILM_135NE, FQS_R, CT2F,
+                    D_CLASSIC, GRD_R, D_FUNS, D_HALF, NT16, GOLF, INST_SQC -> {
+                applyVintage(photo, vintageLook(filter), random);
+                return applyFilmLayout(photo, filter);
+            }
+        }
+        return photo;
     }
 
     private static Bitmap readUpright(File source, int maxEdge) throws IOException {
@@ -155,6 +170,120 @@ final class FilmPhoto {
     private record VintageLook(float contrast, float fade, float saturation,
                                float redGain, float greenGain, float blueGain,
                                float grain, float vignette, float flash) {}
+
+    private static VintageLook vintageLook(CaptureFilter filter) {
+        return switch (filter) {
+            case DQS -> new VintageLook(.22f, .035f, 1.22f, 1.14f, .97f, .91f, .052f, .24f, .06f);
+            case GRF -> new VintageLook(.43f, .009f, .54f, 1.12f, 1.00f, .91f, .076f, .18f, 0f);
+            case D_SLIDE -> new VintageLook(.33f, .018f, 1.21f, 1.09f, .99f, .94f, .034f, .09f, 0f);
+            case FXN_R -> new VintageLook(.18f, .042f, .89f, 1.12f, 1.045f, .85f, .084f, .24f, 0f);
+            case S_CLASSIC -> new VintageLook(.30f, .018f, .27f, 1.13f, 1.04f, .82f, .102f, .20f, 0f);
+            case S_67 -> new VintageLook(.08f, .029f, .96f, 1.08f, 1.037f, .93f, .045f, .12f, 0f);
+            case FILM_135NE -> new VintageLook(.26f, .047f, .92f, 1.105f, 1.015f, .91f, .090f, .21f, 0f);
+            case FQS_R -> new VintageLook(.17f, .033f, 1.14f, .92f, 1.11f, .89f, .081f, .29f, .04f);
+            case CT2F -> new VintageLook(.16f, .048f, .76f, 1.02f, 1.063f, .96f, .049f, .09f, .03f);
+            case D_CLASSIC -> new VintageLook(.32f, .012f, 1.00f, .96f, 1.073f, .93f, .036f, .16f, 0f);
+            case GRD_R -> new VintageLook(.40f, .011f, .75f, .87f, 1.017f, 1.15f, .078f, .22f, 0f);
+            case D_FUNS -> new VintageLook(.12f, .028f, 1.27f, .96f, 1.018f, 1.08f, .116f, .31f, .14f);
+            case D_HALF -> new VintageLook(.07f, .057f, .86f, .94f, 1.024f, 1.07f, .105f, .17f, 0f);
+            case NT16 -> new VintageLook(.21f, .034f, .83f, .91f, .985f, 1.17f, .065f, .21f, 0f);
+            case GOLF -> new VintageLook(.23f, .032f, .78f, .88f, 1.067f, 1.02f, .075f, .15f, 0f);
+            case INST_SQC -> new VintageLook(-.14f, .071f, .79f, 1.06f, .96f, 1.02f, .052f, .09f, 0f);
+            default -> throw new IllegalArgumentException("Expected a vintage photo preset");
+        };
+    }
+
+    private static Bitmap applyFilmLayout(Bitmap photo, CaptureFilter filter) {
+        int width = photo.getWidth(), height = photo.getHeight();
+        RectF viewport = switch (filter) {
+            case D_SLIDE -> new RectF(.09f, .12f, .91f, .88f);
+            case FILM_135NE -> new RectF(.115f, .04f, .885f, .96f);
+            case D_HALF -> new RectF(.19f, .06f, .81f, .94f);
+            case INST_SQC -> {
+                float side = .83f * Math.min(width, height);
+                float left = (width - side) / (2f * width), top = (height - side) / (3f * height);
+                yield new RectF(left, top, left + side / width, top + side / height);
+            }
+            case GOLF -> new RectF(.035f, .035f, .49f, .49f);
+            default -> null;
+        };
+        if (viewport == null) return photo;
+        Bitmap framed = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(framed);
+        canvas.drawColor(switch (filter) {
+            case D_SLIDE -> 0xffe7dac2;
+            case INST_SQC -> 0xfff5ebdf;
+            case GOLF -> 0xff182822;
+            default -> 0xff23201c;
+        });
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        drawFilmWindow(canvas, photo, viewport, paint);
+        if (filter == CaptureFilter.GOLF) {
+            viewport.offset(.475f, 0f);
+            drawFilmWindow(canvas, photo, viewport, paint);
+            viewport.offset(0f, .475f);
+            drawFilmWindow(canvas, photo, viewport, paint);
+            viewport.offset(-.475f, 0f);
+            drawFilmWindow(canvas, photo, viewport, paint);
+        } else if (filter == CaptureFilter.FILM_135NE) {
+            paint.setColor(0xff9a8064);
+            for (int i = 0; i < 8; i++) {
+                float y = height * (.055f + i * .119f);
+                canvas.drawRoundRect(width * .031f, y, width * .077f, y + height * .041f,
+                        width * .008f, width * .008f, paint);
+                canvas.drawRoundRect(width * .923f, y, width * .969f, y + height * .041f,
+                        width * .008f, width * .008f, paint);
+            }
+        }
+        return framed;
+    }
+
+    private static void drawFilmWindow(Canvas canvas, Bitmap photo, RectF normalized, Paint paint) {
+        int width = photo.getWidth(), height = photo.getHeight();
+        RectF target = new RectF(normalized.left * width, normalized.top * height,
+                normalized.right * width, normalized.bottom * height);
+        float targetRatio = target.width() / target.height();
+        int cropWidth = Math.max(1, Math.min(width, Math.round(height * targetRatio)));
+        int cropHeight = Math.max(1, Math.min(height, Math.round(width / targetRatio)));
+        int left = (width - cropWidth) / 2, top = (height - cropHeight) / 2;
+        canvas.drawBitmap(photo, new android.graphics.Rect(left, top, left + cropWidth, top + cropHeight),
+                target, paint);
+    }
+
+    private static void applyInfraredLook(Bitmap image, Random random) {
+        int width = image.getWidth();
+        int[] row = new int[width];
+        for (int y = 0; y < image.getHeight(); y++) {
+            image.getPixels(row, 0, width, 0, y, width, 1);
+            for (int x = 0; x < width; x++) {
+                int pixel = row[x];
+                float red = (pixel >>> 16 & 255) / 255f;
+                float green = (pixel >>> 8 & 255) / 255f;
+                float blue = (pixel & 255) / 255f;
+                float foliage = Math.max(0f, green - .60f * red - .40f * blue);
+                float grain = (random.nextFloat() - random.nextFloat()) * .038f;
+                int r = channel(.67f * red + .28f * green + .78f * foliage + grain);
+                int g = channel(.45f * red + .38f * green + .16f * blue - .40f * foliage + grain);
+                int b = channel(.20f * green + .78f * blue + .44f * foliage + grain);
+                row[x] = 0xff000000 | r << 16 | g << 8 | b;
+            }
+            image.setPixels(row, 0, width, 0, y, width, 1);
+        }
+    }
+
+    private static void applyColorSeparation(Bitmap image) {
+        int width = image.getWidth();
+        int shift = Math.max(1, width / 185);
+        int[] source = new int[width], output = new int[width];
+        for (int y = 0; y < image.getHeight(); y++) {
+            image.getPixels(source, 0, width, 0, y, width, 1);
+            for (int x = 0; x < width; x++) {
+                int left = source[Math.max(0, x - shift)], right = source[Math.min(width - 1, x + shift)];
+                output[x] = 0xff000000 | (left & 0xff0000) | (source[x] & 0xff00) | (right & 0xff);
+            }
+            image.setPixels(output, 0, width, 0, y, width, 1);
+        }
+    }
 
     private static void applyVintage(Bitmap image, VintageLook look, Random random) {
         int width = image.getWidth();

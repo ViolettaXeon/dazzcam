@@ -12,7 +12,6 @@
     <string name="camera_retry">Reintentar</string>
     <string name="processing">Revelando foto…</string>
     <string name="filter_title">Filtros</string>
-    <string name="filter_back">Volver</string>
     <string name="filter_photo_section">FOTOGRAFÍA</string>
     <string name="filter_video_section">VIDEO</string>
     <string name="video_effect_error">No se pudo aplicar el filtro de video. Elige otro filtro.</string>

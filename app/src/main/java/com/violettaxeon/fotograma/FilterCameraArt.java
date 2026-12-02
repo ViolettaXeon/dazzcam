@@ -41,6 +41,24 @@ final class FilterCameraArt extends View {
             case INST_C -> drawInstantCamera(canvas);
             case CPM35 -> drawRetroBody(canvas, 0xffc3b29c, 0xff605545, 0xff475e64, 0xff74869f);
             case HOGA -> drawRetroBody(canvas, 0xffd2c2ae, 0xff9c463e, 0xffd68655, 0xff6e8693);
+            case DQS -> drawRetroBody(canvas, 0xffdeb28c, 0xff694f48, 0xffcf6860, 0xffcba78e);
+            case GRF -> drawRetroBody(canvas, 0xff686575, 0xff34313c, 0xffb79a9f, 0xff998ba4);
+            case D_SLIDE -> drawFilmCard(canvas, 0xffdbcbb7, 0xff93574a, false);
+            case FXN_R -> drawRetroBody(canvas, 0xffd4bc88, 0xff615842, 0xffb3ab62, 0xffa29564);
+            case S_CLASSIC -> drawRetroBody(canvas, 0xffb4a887, 0xff403b30, 0xffcfb68c, 0xff9e826b);
+            case S_67 -> drawRetroBody(canvas, 0xffada577, 0xff525037, 0xffe1c530, 0xff84aca9);
+            case FILM_135NE -> drawFilmCard(canvas, 0xff343237, 0xffad804c, true);
+            case FQS_R -> drawRetroBody(canvas, 0xffb4c79f, 0xff355f43, 0xffe0be64, 0xff80ab9d);
+            case CT2F -> drawRetroBody(canvas, 0xffb0c0ba, 0xff4f6a62, 0xffb9e3bc, 0xff719e92);
+            case D_CLASSIC -> drawRetroBody(canvas, 0xff8eaa90, 0xff414e43, 0xffdd9c6e, 0xff9cbc8d);
+            case GRD_R -> drawRetroBody(canvas, 0xff879ec2, 0xff354964, 0xff9dbfe5, 0xff90a5db);
+            case D_FUNS -> drawRetroBody(canvas, 0xff9bb8d8, 0xff534378, 0xffe5a397, 0xff9c86ca);
+            case D_HALF -> drawFilmCard(canvas, 0xff686a78, 0xff95a1c7, false);
+            case NT16 -> drawRetroBody(canvas, 0xffa9afb8, 0xff474e68, 0xff7ea4c3, 0xff727fbd);
+            case IR -> drawRetroBody(canvas, 0xffe49dad, 0xff742f56, 0xfff1b67d, 0xffbb85aa);
+            case D3D -> drawRetroBody(canvas, 0xffe0a87f, 0xff43405d, 0xff79cac5, 0xffcb7891);
+            case GOLF -> drawFilmCard(canvas, 0xff435d54, 0xff8ccabd, true);
+            case INST_SQC -> drawFilmCard(canvas, 0xffefdbc4, 0xffac6679, false);
             case VHS -> drawCamcorder(canvas, 0xff75828f, 0xff3e5572);
             case EIGHT_MM -> drawCamcorder(canvas, 0xffaa8845, 0xffe1ad51);
             case SLIDE_P -> drawCamcorder(canvas, 0xffb19b86, 0xffd47864);
@@ -48,6 +66,19 @@ final class FilterCameraArt extends View {
             case V_CLASSIC -> drawCamcorder(canvas, 0xff8b8275, 0xffaab4a2);
         }
         canvas.restoreToCount(saved);
+    }
+
+    private void drawFilmCard(Canvas canvas, int paper, int tint, boolean perforated) {
+        gradient(canvas, 34, 13, 110, 74, 6, paper, 0xff3e3a40);
+        gradient(canvas, 43, 22, 101, 60, 3, tint, 0xff272133);
+        circle(canvas, 83, 33, 6, 0xffeec7a0);
+        rounded(canvas, 49, 47, 93, 52, 2, tint);
+        if (perforated) {
+            for (int i = 0; i < 4; i++) {
+                rounded(canvas, 36, 21 + i * 12, 41, 27 + i * 12, 1, 0xffb2a694);
+                rounded(canvas, 103, 21 + i * 12, 108, 27 + i * 12, 1, 0xffb2a694);
+            }
+        }
     }
 
     private void drawPhone(Canvas canvas) {

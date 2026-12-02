@@ -73,8 +73,6 @@ public final class CameraActivity extends ComponentActivity {
                     showPermissionAction();
                 }
             });
-    private final ActivityResultLauncher<Intent> filterPicker = registerForActivityResult(
-            new ActivityResultContracts.StartActivityForResult(), this::applyFilterSelection);
 
     private PrivateLibrary library;
     private PreviewView viewfinder;
@@ -131,6 +129,7 @@ public final class CameraActivity extends ComponentActivity {
     private View quickPanel;
     private LinearLayout modeDock;
     private CameraOptionPanel optionPanel;
+    private FilterPanel filterPanel;
     private boolean optionsFromControls;
     private boolean choosingSizeFromFormat;
     private LiquidGlassBackdrop glassBackdrop;
@@ -305,10 +304,7 @@ public final class CameraActivity extends ComponentActivity {
         liveButton = quickControl("◎", "Live", this::chooseLive);
         timerButton = quickControl("◷", "Temporizador", this::chooseTimer);
         exposureButton = quickControl("±", "Exposición", this::chooseExposure);
-        filterButton = quickControl("◈", "Estilos", () -> {
-            hideQuickPanel();
-            showFilters();
-        });
+        filterButton = quickControl("◈", "Estilos", this::showFilters);
         aspectButton = quickControl("▣", "Proporción", this::chooseAspect);
         nightButton = quickControl("☾", "Noche", this::toggleNight);
         gridButton = quickControl("#", "Cuadrícula", this::chooseGrid);
@@ -455,6 +451,15 @@ public final class CameraActivity extends ComponentActivity {
         optionLayout.gravity = Gravity.CENTER_HORIZONTAL;
         optionLayout.topMargin = dp(4);
         shell.addView(optionPanel, optionLayout);
+        filterPanel = new FilterPanel(this, this::backFromControls, this::chooseFilter);
+        var filterLayout = new LinearLayout.LayoutParams(
+                getResources().getConfiguration().screenWidthDp > 540 ? dp(480) : -1, -2);
+        filterLayout.gravity = Gravity.CENTER_HORIZONTAL;
+        filterLayout.topMargin = dp(4);
+        shell.addView(filterPanel, filterLayout);
+        shell.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (b - t != oldB - oldT) filterPanel.fitHeight(b - t);
+        });
         setContentView(shell);
         refreshGalleryThumbnail();
         updateControls();
@@ -588,7 +593,9 @@ public final class CameraActivity extends ComponentActivity {
         updateModeAction(canChange);
         updateQuickPanel(canChange);
         updateProStrip(ready && canChange);
-        if (optionPanel.getVisibility() == View.VISIBLE && (canChange || opening)) {
+        if (filterPanel.getVisibility() == View.VISIBLE && (canChange || opening)) {
+            filterPanel.update(filter, videoFilter, canChange);
+        } else if (optionPanel.getVisibility() == View.VISIBLE && (canChange || opening)) {
             optionPanel.refresh(canChange);
         } else if (!canChange) {
             hideQuickPanel();
@@ -1323,6 +1330,7 @@ public final class CameraActivity extends ComponentActivity {
         quickPanel.animate().cancel();
         quickPanel.setVisibility(View.GONE);
         optionPanel.setVisibility(View.GONE);
+        filterPanel.setVisibility(View.GONE);
         modeDock.setVisibility(View.VISIBLE);
         optionsFromControls = false;
         choosingSizeFromFormat = false;
@@ -1402,33 +1410,29 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void showFilters() {
-        Intent intent = new Intent(this, FilterActivity.class)
-                .putExtra(FilterActivity.EXTRA_VIDEO, isVideoMode())
-                .putExtra(FilterActivity.EXTRA_FILTER, (isVideoMode() ? videoFilter : filter).name());
-        filterPicker.launch(intent);
+        openOptionPanel();
+        filterPanel.show(filter, videoFilter);
     }
 
-    private void applyFilterSelection(ActivityResult result) {
-        if (result.getResultCode() != RESULT_OK || result.getData() == null) {
-            return;
-        }
-        String selected = result.getData().getStringExtra(FilterActivity.EXTRA_FILTER);
-        if (isVideoMode()) {
-            CaptureFilter choice = CaptureFilter.fromName(selected, true);
+    private void chooseFilter(CaptureFilter choice, boolean video) {
+        if (opening || busy || recording != null || countdown > 0) return;
+        if (video) {
             boolean changed = choice != videoFilter;
             videoFilter = choice;
             getPreferences(MODE_PRIVATE).edit().putString("video_filter", choice.name()).apply();
-            if (hasPermission(Manifest.permission.CAMERA) && (changed || videoCapture == null)) {
+            if (isVideoMode() && hasPermission(Manifest.permission.CAMERA) && (changed || videoCapture == null)) {
                 openCamera();
             } else {
                 updateControls();
             }
             return;
         }
-        filter = CaptureFilter.fromName(selected, false);
+        filter = choice;
         getPreferences(MODE_PRIVATE).edit().putString("filter", filter.name()).apply();
-        status.setText(filter == CaptureFilter.ORIGINAL
-                ? "Foto con color original" : "El filtro se aplica al disparar");
+        if (!isVideoMode()) {
+            status.setText(filter == CaptureFilter.ORIGINAL
+                    ? "Foto con color original" : "Estilo de foto · " + filter.label);
+        }
         updateControls();
     }
 
@@ -1869,12 +1873,12 @@ public final class CameraActivity extends ComponentActivity {
             boolean panorama = mode == Mode.PANORAMA;
             pending = panorama ? File.createTempFile("panorama-", ".jpg", getCacheDir())
                     : shot == null ? library.newCapture(false) : shot.photo;
-            var portraitResult = FilmPhoto.develop(source, pending, selected, contrast, panorama ? 800 : maxEdge,
-                    enhanceNight, backgroundBlur);
+            var portraitResult = FilmPhoto.develop(source, pending, panorama ? CaptureFilter.ORIGINAL : selected,
+                    contrast, panorama ? 800 : maxEdge, enhanceNight, backgroundBlur);
             metadata.writePhoto(source, pending);
             if (panorama) {
                 File frame = pending;
-                runOnUiThread(() -> addPanoramaFrame(frame, metadata));
+                runOnUiThread(() -> addPanoramaFrame(frame, selected, metadata));
                 pending = null;
             } else if (shot == null) {
                 library.publish(pending);
@@ -1909,7 +1913,7 @@ public final class CameraActivity extends ComponentActivity {
         }
     }
 
-    private void addPanoramaFrame(File frame, CaptureMetadata metadata) {
+    private void addPanoramaFrame(File frame, CaptureFilter selected, CaptureMetadata metadata) {
         if (isDestroyed()) {
             frame.delete();
             return;
@@ -1928,7 +1932,7 @@ public final class CameraActivity extends ComponentActivity {
             String message;
             try {
                 pending = library.newCapture(false);
-                Panorama.stitch(frames, pending);
+                Panorama.stitch(frames, pending, selected);
                 metadata.writePhoto(frames.get(0), pending);
                 library.publish(pending);
                 message = "Panorámica guardada en Biblioteca";
