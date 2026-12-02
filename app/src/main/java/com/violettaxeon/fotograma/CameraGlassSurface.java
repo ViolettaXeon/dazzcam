@@ -46,4 +46,10 @@ final class CameraGlassSurface extends FrameLayout {
         animate().cancel();
         setVisibility(GONE);
     }
+
+    void setLens(float left, float top, float width, float height) {
+        if (Build.VERSION.SDK_INT >= 33 && backdrop instanceof LiquidGlassBackdrop glass) {
+            glass.setLens(left, top, width, height);
+        }
+    }
 }

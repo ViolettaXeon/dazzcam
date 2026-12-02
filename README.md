@@ -8,11 +8,12 @@ Cámara Android con controles translúcidos, filtros de foto y una biblioteca pr
 
 ## Controles de cámara
 
-Arriba a la izquierda está Formato y a la derecha están Flash o Linterna, Live y Configuración. Expande los accesos de la derecha para ver Noche y Proporción. El botón de seis puntos a la derecha del obturador abre el panel inferior, que reúne Flash o Linterna, Profundidad, Live, Temporizador, Exposición, Estilos, Proporción, Noche, Cuadrícula, Nivelador, Formato y HDR. En Video, Formato ajusta la calidad de MP4.
+Arriba a la izquierda está Formato y a la derecha están Flash o Linterna, Live y Configuración. Expande los accesos de la derecha para ver Noche y Proporción. El botón de seis puntos a la derecha del obturador abre el panel inferior, que reúne Flash o Linterna, Profundidad, Live, Temporizador, Exposición, Estilos, Proporción, Noche, Cuadrícula, Nivelador, Formato y HDR.
 
 - **Selección rápida.** Temporizador, Live, Proporción y Flash abren un panel bajo el obturador. Exposición, Profundidad y HDR se ajustan en una escala. La flecha vuelve al panel desde el que abriste el ajuste.
 - **Estilos.** Abre **Controles → Estilos** y desplázate por las secciones Video y Foto. Cada sección guarda su propia selección. Los estilos de foto incluyen tonos de película, marcos, una hoja de contacto y simulaciones de infrarrojo y separación RGB.
 - **Formato y resolución.** Pulsa o mantén pulsado JPEG en el visor para elegir el límite del lado largo. Los glifos muestran 1200, 1800 o 2400 píxeles y el selector calcula los megapíxeles aproximados para la proporción elegida. HEIF y RAW aparecen como opciones inactivas.
+- **Calidad de video.** Pulsa MP4 para elegir SDR o HDR HLG, resolución SD, HD o FHD y 24, 30 o 60 FPS. Las opciones disponibles dependen del lente, la resolución y el filtro.
 - **Configuración.** Toca el engranaje junto a los controles superiores para elegir la proporción de foto, la calidad de video, las guías, el nivelador y la ubicación aproximada. Las opciones de video dependen del lente.
 - **Pro.** Toca un ajuste en la fila del visor para abrir su escala. Puedes cambiar enfoque, balance de blancos, obturación, ISO, compensación EV y contraste. Los valores manuales dependen del lente. ISO y obturación pasan juntos de automático a manual. En AF bloqueado, toca el visor para fijar el enfoque.
 - **Temperatura y tinte.** En **Pro → WB**, puedes combinar un preajuste de balance de blancos con una corrección de temperatura (2500–9500 K) y tinte (−50 a +50). El botón de restablecer vuelve a 6500 K y tinte 0. La corrección se aplica antes del estilo al guardar las fotos de Pro y se muestra en el visor a partir de Android 12.

@@ -15,6 +15,9 @@ final class ModeGlassTrack extends LinearLayout {
     private final int horizontalInset;
     private final int verticalInset;
     private View selected;
+    private View preview;
+    private CameraGlassSurface glass;
+    private float previewCenter;
     private float center = Float.NaN;
     private float destination = Float.NaN;
 
@@ -27,8 +30,8 @@ final class ModeGlassTrack extends LinearLayout {
         int tint = CaptureUi.selected(context);
         lens = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{
                 CaptureUi.withAlpha(reflection, 0x73),
-                CaptureUi.withAlpha(tint, 0xc2),
-                CaptureUi.withAlpha(CaptureUi.raised(context), 0xc9),
+                CaptureUi.withAlpha(tint, 0x86),
+                CaptureUi.withAlpha(CaptureUi.raised(context), 0x98),
                 CaptureUi.withAlpha(CaptureUi.accent(context), 0x6a)
         });
         lens.setCornerRadius(CaptureUi.dp(context, 22));
@@ -61,6 +64,25 @@ final class ModeGlassTrack extends LinearLayout {
         positionLens(true);
     }
 
+    void setGlass(CameraGlassSurface glass) {
+        this.glass = glass;
+    }
+
+    void preview(View button, float viewportCenter) {
+        movement.cancel();
+        preview = button;
+        previewCenter = viewportCenter;
+        invalidate();
+    }
+
+    void finishPreview() {
+        if (preview == null) return;
+        center = previewCenter;
+        destination = Float.NaN;
+        preview = null;
+        positionLens(true);
+    }
+
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
@@ -85,12 +107,17 @@ final class ModeGlassTrack extends LinearLayout {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (selected == null || Float.isNaN(center)) return;
-        int width = selected.getWidth() - 2 * horizontalInset;
-        int top = selected.getTop() + verticalInset;
-        int bottom = selected.getBottom() - verticalInset;
+        View button = preview != null ? preview : selected;
+        float lensCenter = preview != null ? previewCenter : center;
+        if (button == null || Float.isNaN(lensCenter)) return;
+        int width = button.getWidth() - 2 * horizontalInset;
+        int top = button.getTop() + verticalInset;
+        int bottom = button.getBottom() - verticalInset;
         if (width <= 0 || top >= bottom) return;
-        int left = Math.round(center - width / 2f);
+        int left = Math.round(lensCenter - width / 2f);
+        if (glass != null && getParent() instanceof View scroller) {
+            glass.setLens(left + getLeft() - scroller.getScrollX(), top + getTop(), width, bottom - top);
+        }
         lens.setBounds(left, top, left + width, bottom);
         lens.draw(canvas);
     }

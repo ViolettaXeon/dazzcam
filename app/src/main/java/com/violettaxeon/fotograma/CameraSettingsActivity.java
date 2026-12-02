@@ -31,6 +31,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
     static final String ASPECT = "photo_aspect";
     static final String QUALITY = "video_quality";
     static final String VIDEO_HDR = "video_hdr";
+    static final String VIDEO_FPS = "video_fps";
     static final String HDR = "photo_hdr";
     static final String GRID = "assistance_grid";
     static final String LEVEL = "horizon_level";
