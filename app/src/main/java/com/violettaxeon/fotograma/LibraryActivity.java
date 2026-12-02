@@ -85,8 +85,10 @@ public final class LibraryActivity extends ComponentActivity {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView back = CaptureUi.control(this, backLabel, view -> navigateBack());
-        header.addView(back);
+        var back = CaptureUi.navigation(this, R.drawable.camera_back, backLabel, this::navigateBack);
+        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        header.setBackground(CaptureUi.liquidGlass(this, false, true));
+        header.setPadding(dp(6), dp(4), dp(6), dp(4));
         TextView heading = CaptureUi.label(this, title, 22, CaptureUi.text(this));
         heading.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         LinearLayout.LayoutParams titleLayout = new LinearLayout.LayoutParams(0, -2, 1);
@@ -119,6 +121,7 @@ public final class LibraryActivity extends ComponentActivity {
             screen.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
         }
         setContentView(screen);
+        CaptureUi.enter(screen, 8);
     }
 
     private void showItem(File file) {
@@ -127,7 +130,7 @@ public final class LibraryActivity extends ComponentActivity {
         boolean video = PrivateLibrary.isVideo(file);
         File companion = video ? null : PrivateLibrary.liveCompanion(file);
         boolean live = companion != null && companion.isFile();
-        LinearLayout screen = screen(video ? "Video" : live ? "Foto Live" : "Foto", "Biblioteca");
+        LinearLayout screen = screen(video ? "Video" : live ? "Foto Live" : "Foto", "Volver a la Biblioteca");
         FrameLayout preview = new FrameLayout(this);
         preview.setBackgroundColor(Color.BLACK);
         LinearLayout.LayoutParams previewLayout = new LinearLayout.LayoutParams(-1, 0, 1);
@@ -169,6 +172,9 @@ public final class LibraryActivity extends ComponentActivity {
         updateExportButton();
         screen.addView(exportButton, new LinearLayout.LayoutParams(-1, -2));
         setContentView(screen);
+        CaptureUi.enter(screen.getChildAt(0), 6);
+        CaptureUi.enter(actions, 8);
+        CaptureUi.enter(exportButton, 8);
     }
 
     private void showMetadata(File file) {
@@ -183,8 +189,8 @@ public final class LibraryActivity extends ComponentActivity {
             String result = text;
             runOnUiThread(() -> {
                 if (!isDestroyed() && file.equals(selected)) {
-                    new android.app.AlertDialog.Builder(this).setTitle("Metadatos")
-                            .setMessage(result).setPositiveButton("Cerrar", null).show();
+                    CaptureUi.showGlassDialog(new android.app.AlertDialog.Builder(this, R.style.GlassDialogTheme)
+                            .setMessage(result), "Metadatos");
                 }
             });
         });
@@ -323,13 +329,13 @@ public final class LibraryActivity extends ComponentActivity {
         CaptureTile() {
             super(LibraryActivity.this);
             setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, dp(112)));
-            setBackground(CaptureUi.rounded(LibraryActivity.this, CaptureUi.surface(LibraryActivity.this), Color.TRANSPARENT, 14));
+            setBackground(CaptureUi.liquidGlass(LibraryActivity.this, false, true));
             setClipToOutline(true);
             image = new ImageView(LibraryActivity.this);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             addView(image, new FrameLayout.LayoutParams(-1, -1));
             badge = CaptureUi.label(LibraryActivity.this, "▶", 18, Color.WHITE);
-            badge.setBackgroundColor(CaptureUi.withAlpha(CaptureUi.base(LibraryActivity.this), 0x99));
+            badge.setBackground(CaptureUi.liquidGlass(LibraryActivity.this, false, false));
             FrameLayout.LayoutParams badgeLayout = new FrameLayout.LayoutParams(dp(32), dp(28),
                     Gravity.BOTTOM | Gravity.END);
             addView(badge, badgeLayout);

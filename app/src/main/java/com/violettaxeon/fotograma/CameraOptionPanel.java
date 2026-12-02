@@ -13,7 +13,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -66,11 +65,9 @@ final class CameraOptionPanel extends LinearLayout {
 
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        ImageButton returnButton = new ImageButton(context);
-        returnButton.setContentDescription(compact ? "Cerrar ajuste" : context.getString(R.string.camera_options_back));
-        returnButton.setImageResource(compact ? R.drawable.camera_controls_close : R.drawable.camera_back);
-        returnButton.setBackground(CaptureUi.liquidGlass(context, false, false));
-        returnButton.setOnClickListener(view -> back.run());
+        var returnButton = CaptureUi.navigation(context,
+                compact ? R.drawable.camera_controls_close : R.drawable.camera_back,
+                context.getText(compact ? R.string.camera_close : R.string.camera_options_back), back);
         header.addView(returnButton, new LayoutParams(dp(48), dp(48)));
 
         LinearLayout heading = new LinearLayout(context);

@@ -9,7 +9,6 @@ import android.graphics.Paint;
 import android.graphics.RenderEffect;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
-import android.os.Build;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -35,36 +34,42 @@ final class LiquidGlassBackdrop extends View {
     private final RuntimeShader refraction = new RuntimeShader(REFRACTION);
     private final Matrix mapping = new Matrix();
     private final PreviewView preview;
+    private final boolean overPreview;
     private final int[] previewLocation = new int[2], location = new int[2];
 
-    LiquidGlassBackdrop(Context context, PreviewView preview) {
+    LiquidGlassBackdrop(Context context, PreviewView preview, boolean overPreview) {
         super(context);
         this.preview = preview;
+        this.overPreview = overPreview;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setAlpha(0.55f);
         setRenderEffect(RenderEffect.createBlurEffect(3f, 3f, Shader.TileMode.CLAMP));
     }
 
-    void refresh() {
-        invalidate();
-    }
-
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (!isShown() || getWidth() == 0 || getHeight() == 0) return;
+        if (!isShown() || !canvas.isHardwareAccelerated() || getWidth() == 0 || getHeight() == 0) return;
         TextureView texture = findTexture(preview);
         if (texture != null && texture.isAvailable() && texture.getWidth() > 0 && texture.getHeight() > 0) {
             int longest = Math.max(texture.getWidth(), texture.getHeight());
             Bitmap image = texture.getBitmap(Math.max(1, texture.getWidth() * 192 / longest),
                     Math.max(1, texture.getHeight() * 192 / longest));
             if (image != null) {
-                texture.getLocationInWindow(previewLocation);
-                getLocationInWindow(location);
                 BitmapShader input = new BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                mapping.setScale(texture.getWidth() / (float) image.getWidth(),
-                        texture.getHeight() / (float) image.getHeight());
-                mapping.postTranslate(previewLocation[0] - location[0], previewLocation[1] - location[1]);
+                if (overPreview) {
+                    texture.getLocationInWindow(previewLocation);
+                    getLocationInWindow(location);
+                    mapping.setScale(texture.getWidth() / (float) image.getWidth(),
+                            texture.getHeight() / (float) image.getHeight());
+                    mapping.postTranslate(previewLocation[0] - location[0], previewLocation[1] - location[1]);
+                } else {
+                    float scale = Math.max(getWidth() / (float) image.getWidth(),
+                            getHeight() / (float) image.getHeight());
+                    mapping.setScale(scale, scale);
+                    mapping.postTranslate((getWidth() - image.getWidth() * scale) / 2f,
+                            getHeight() - image.getHeight() * scale);
+                }
                 input.setLocalMatrix(mapping);
                 refraction.setInputShader("scene", input);
                 refraction.setFloatUniform("size", getWidth(), getHeight());

@@ -99,6 +99,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
         toggle(metadata, LOCATION, "Ubicación aproximada", "Guarda la posición en los metadatos de la foto.");
 
         setContentView(screen);
+        CaptureUi.enter(screen, 8);
     }
 
     @Override
@@ -140,11 +141,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(0, dp(2), 0, dp(10));
-        var back = CaptureUi.control(this, "", view -> finish());
-        back.setContentDescription(getString(R.string.camera_options_back));
-        back.setPadding(0, 0, 0, 0);
-        back.setBackground(CameraShortcutArt.centeredIcon(back.getBackground(),
-                getDrawable(R.drawable.camera_back), dp(24)));
+        var back = CaptureUi.navigation(this, R.drawable.camera_back, getText(R.string.camera_options_back), this::finish);
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         TextView title = CaptureUi.label(this, "Configuración", 23, CaptureUi.text(this));
@@ -174,7 +171,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(CaptureUi.rounded(this, CaptureUi.surface(this), Color.TRANSPARENT, 20));
+        card.setBackground(CaptureUi.liquidGlass(this, false, true));
         card.setClipToOutline(true);
         parent.addView(card, new LinearLayout.LayoutParams(-1, -2));
         return card;
@@ -220,14 +217,14 @@ public final class CameraSettingsActivity extends ComponentActivity {
         change.accept(initial);
         update.run();
         row.setFocusable(true);
-        row.setOnClickListener(view -> new AlertDialog.Builder(this).setTitle(name)
+        CaptureUi.pressMotion(row);
+        row.setOnClickListener(view -> CaptureUi.showGlassDialog(new AlertDialog.Builder(this, R.style.GlassDialogTheme)
                 .setSingleChoiceItems(options, (int) row.getTag(), (dialog, index) -> {
                     row.setTag(index);
                     change.accept(index);
                     update.run();
                     dialog.dismiss();
-                })
-                .setNegativeButton("Cancelar", null).show());
+                }), name));
         card.addView(row, new LinearLayout.LayoutParams(-1, -2));
     }
 

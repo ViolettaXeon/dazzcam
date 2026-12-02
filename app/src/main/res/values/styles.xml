@@ -7,4 +7,12 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>
+    <style name="GlassDialogTheme" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/ui_accent</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+    <style name="GlassDialogMotion">
+        <item name="android:windowEnterAnimation">@anim/glass_enter</item>
+        <item name="android:windowExitAnimation">@anim/glass_exit</item>
+    </style>
 </resources>

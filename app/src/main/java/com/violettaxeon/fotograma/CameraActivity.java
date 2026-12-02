@@ -128,12 +128,12 @@ public final class CameraActivity extends ComponentActivity {
                 @Override public void handleOnBackPressed() { closeProScale(); }
             };
     private TextView liveButton;
-    private View quickPanel;
+    private CameraGlassSurface quickPanel;
     private LinearLayout modeDock;
     private CameraOptionPanel optionPanel;
     private FilterPanel filterPanel;
+    private CameraGlassSurface optionSurface, filterSurface, proSurface;
     private boolean optionsFromControls;
-    private LiquidGlassBackdrop glassBackdrop;
     private Camera camera;
     private Location recentLocation;
     private CancellationSignal locationRequest;
@@ -205,10 +205,12 @@ public final class CameraActivity extends ComponentActivity {
         if (preferences.getBoolean(WELCOME_SEEN, false)) {
             startCameraScreen();
         } else {
-            setContentView(new WelcomeScreen(this, () -> {
+            var welcome = new WelcomeScreen(this, () -> {
                 preferences.edit().putBoolean(WELCOME_SEEN, true).apply();
                 startCameraScreen();
-            }));
+            });
+            setContentView(welcome);
+            CaptureUi.enter(welcome, 8);
         }
     }
 
@@ -325,17 +327,7 @@ public final class CameraActivity extends ComponentActivity {
         panelScroll.addView(panel);
         panelScroll.setVerticalScrollBarEnabled(false);
         panelScroll.setBackground(CaptureUi.liquidGlass(this, false, true));
-        FrameLayout panelSurface = new FrameLayout(this);
-        panelSurface.setBackground(CaptureUi.rounded(this, CaptureUi.surface(this), Color.TRANSPARENT, 25));
-        panelSurface.setClipToOutline(true);
-        if (Build.VERSION.SDK_INT >= 33) {
-            panelSurface.setBackground(CaptureUi.rounded(this, Color.TRANSPARENT, Color.TRANSPARENT, 25));
-            glassBackdrop = new LiquidGlassBackdrop(this, viewfinder);
-            panelSurface.addView(glassBackdrop, new FrameLayout.LayoutParams(-1, -1));
-        }
-        panelSurface.addView(panelScroll, new FrameLayout.LayoutParams(-1, -1));
-        quickPanel = panelSurface;
-        quickPanel.setVisibility(View.GONE);
+        quickPanel = new CameraGlassSurface(viewfinder, panelScroll, true);
         FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(landscape ? dp(360) : -1,
                 dp(380), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         bottom.setMargins(dp(8), dp(8), dp(8), dp(8));
@@ -376,7 +368,7 @@ public final class CameraActivity extends ComponentActivity {
         for (TextView side : new TextView[]{gallery, switchLens}) {
             side.setPadding(0, 0, 0, 0);
             side.setTextSize(22);
-            side.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this), CaptureUi.outline(this), 24));
+            side.setBackground(CaptureUi.liquidGlass(this, false, false));
         }
         switchLens.setBackground(CameraShortcutArt.centeredIcon(switchLens.getBackground(),
                 getDrawable(R.drawable.camera_switch_lens), dp(27)));
@@ -389,7 +381,7 @@ public final class CameraActivity extends ComponentActivity {
                 Gravity.START | Gravity.CENTER_VERTICAL));
         moreButton = shortcutButton(R.drawable.camera_controls, "Abrir controles", this::toggleQuickPanel);
         moreButton.setPadding(dp(11), dp(11), dp(11), dp(11));
-        moreButton.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this), CaptureUi.outline(this), 28));
+        moreButton.setBackground(CaptureUi.liquidGlass(this, false, false));
         controls.addView(moreButton, new FrameLayout.LayoutParams(actionSize, actionSize,
                 Gravity.END | Gravity.CENTER_VERTICAL));
         shutter = CaptureUi.control(this, "", view -> capture());
@@ -405,7 +397,7 @@ public final class CameraActivity extends ComponentActivity {
         modeScroll.setFillViewport(true);
         LinearLayout modes = new LinearLayout(this);
         modes.setGravity(Gravity.CENTER);
-        modeScroll.setBackground(CaptureUi.rounded(this, CaptureUi.surface(this), CaptureUi.outline(this), 24));
+        modeScroll.setBackground(CaptureUi.liquidGlass(this, false, true));
         modeScroll.setClipToOutline(true);
         modes.setPadding(0, dp(2), 0, dp(2));
         modeScroll.setHorizontalFadingEdgeEnabled(true);
@@ -453,21 +445,24 @@ public final class CameraActivity extends ComponentActivity {
         dockLayout.gravity = Gravity.CENTER_HORIZONTAL;
         shell.addView(modeDock, dockLayout);
         optionPanel = new CameraOptionPanel(this, this::backFromControls);
+        optionSurface = new CameraGlassSurface(viewfinder, optionPanel, false);
         int optionWidth = getResources().getConfiguration().screenWidthDp > 450 ? dp(430) : -1;
         var optionLayout = new LinearLayout.LayoutParams(optionWidth, -2);
         optionLayout.gravity = Gravity.CENTER_HORIZONTAL;
         optionLayout.topMargin = dp(4);
-        shell.addView(optionPanel, optionLayout);
+        shell.addView(optionSurface, optionLayout);
         filterPanel = new FilterPanel(this, this::backFromControls, this::chooseFilter);
+        filterSurface = new CameraGlassSurface(viewfinder, filterPanel, false);
         var filterLayout = new LinearLayout.LayoutParams(
                 getResources().getConfiguration().screenWidthDp > 540 ? dp(480) : -1, -2);
         filterLayout.gravity = Gravity.CENTER_HORIZONTAL;
         filterLayout.topMargin = dp(4);
-        shell.addView(filterPanel, filterLayout);
+        shell.addView(filterSurface, filterLayout);
         shell.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (b - t != oldB - oldT) filterPanel.fitHeight(b - t);
         });
         setContentView(shell);
+        CaptureUi.enter(topBar, 6);
         refreshGalleryThumbnail();
         updateControls();
     }
@@ -477,7 +472,8 @@ public final class CameraActivity extends ComponentActivity {
         proStrip.setOrientation(LinearLayout.VERTICAL);
         proStrip.setVisibility(View.GONE);
         proScale = new CameraOptionPanel(this, this::closeProScale, true);
-        proStrip.addView(proScale, new LinearLayout.LayoutParams(-1, -2));
+        proSurface = new CameraGlassSurface(viewfinder, proScale, false);
+        proStrip.addView(proSurface, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout row = new LinearLayout(this);
         row.setPadding(dp(2), dp(4), dp(2), 0);
@@ -546,6 +542,7 @@ public final class CameraActivity extends ComponentActivity {
                         renderProButtons(true);
                     });
         }
+        proSurface.reveal();
         proBack.setEnabled(true);
         renderProButtons(true);
     }
@@ -570,6 +567,7 @@ public final class CameraActivity extends ComponentActivity {
         if (selectedProControl == null) return;
         selectedProControl = null;
         proScale.setVisibility(View.GONE);
+        proSurface.conceal();
         proBack.setEnabled(false);
         renderProButtons(camera != null && imageCapture != null && !opening && !busy && countdown == 0);
     }
@@ -739,6 +737,7 @@ public final class CameraActivity extends ComponentActivity {
         button.setImageResource(icon);
         button.setContentDescription(label);
         button.setOnClickListener(view -> action.run());
+        CaptureUi.pressMotion(button);
         return button;
     }
 
@@ -754,24 +753,22 @@ public final class CameraActivity extends ComponentActivity {
         closeProScale();
         focusExposure.hide();
         guides.hideFocusMarker();
-        quickPanel.setVisibility(View.VISIBLE);
+        quickPanel.reveal();
         setControlsOpen(true);
-        quickPanel.setAlpha(0f);
-        quickPanel.setTranslationY(dp(18));
-        quickPanel.animate().alpha(1f).translationY(0f).setDuration(200).start();
-        if (Build.VERSION.SDK_INT >= 33 && glassBackdrop != null) glassBackdrop.refresh();
     }
 
     private void showOptions(String title, List<CameraOptionPanel.Option> options,
                              IntSupplier selection, IntConsumer apply) {
         openOptionPanel();
         optionPanel.show(title, options, selection, apply);
+        optionSurface.reveal();
     }
 
     private void showScale(String title, int maximum, IntSupplier selection, IntFunction<String> value,
                            String hint, IntConsumer apply) {
         openOptionPanel();
         optionPanel.showScale(title, maximum, selection, value, hint, apply);
+        optionSurface.reveal();
     }
 
     private void openOptionPanel() {
@@ -988,7 +985,7 @@ public final class CameraActivity extends ComponentActivity {
                 thumbnailSource = latest;
                 if (thumbnail == null) {
                     gallery.setText("▧");
-                    gallery.setBackground(CaptureUi.rounded(this, CaptureUi.raised(this), CaptureUi.outline(this), 24));
+                    gallery.setBackground(CaptureUi.liquidGlass(this, false, false));
                 } else {
                     var cropped = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(
                             getResources(), thumbnail);
@@ -1389,10 +1386,11 @@ public final class CameraActivity extends ComponentActivity {
 
     private void hideQuickPanel() {
         if (!controlsBack.isEnabled()) return;
-        quickPanel.animate().cancel();
-        quickPanel.setVisibility(View.GONE);
+        quickPanel.conceal();
         optionPanel.setVisibility(View.GONE);
+        optionSurface.conceal();
         filterPanel.setVisibility(View.GONE);
+        filterSurface.conceal();
         modeDock.setVisibility(View.VISIBLE);
         optionsFromControls = false;
         setControlsOpen(false);
@@ -1473,6 +1471,7 @@ public final class CameraActivity extends ComponentActivity {
     private void showFilters() {
         openOptionPanel();
         filterPanel.show(filter, videoFilter);
+        filterSurface.reveal();
     }
 
     private void chooseFilter(CaptureFilter choice, boolean video) {
