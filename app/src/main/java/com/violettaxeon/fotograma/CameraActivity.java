@@ -15,8 +15,6 @@ import android.widget.ScrollView;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
-import android.os.Handler;
-import android.os.HandlerThread;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
@@ -181,11 +179,7 @@ public final class CameraActivity extends ComponentActivity {
     private LiveShot liveShot;
     private final java.util.ArrayList<File> panoramaFrames = new java.util.ArrayList<>();
     private Recording recording;
-    private CaptureFilter filter = CaptureFilter.FILM;
-    private CaptureFilter videoFilter = CaptureFilter.ORIGINAL;
-    private HandlerThread videoEffectsThread;
-    private VideoLook videoLook;
-    private boolean videoEffectFailed;
+    private CaptureFilter filter = CaptureFilter.ORIGINAL;
     private boolean opening;
     private boolean front;
     private boolean busy;
@@ -213,8 +207,7 @@ public final class CameraActivity extends ComponentActivity {
                     state.getInt("pro_tint", PhotoColor.NEUTRAL.tint()));
         }
         var preferences = getPreferences(MODE_PRIVATE);
-        filter = CaptureFilter.fromName(preferences.getString("filter", null), false);
-        videoFilter = CaptureFilter.fromName(preferences.getString("video_filter", null), true);
+        filter = CaptureFilter.fromName(preferences.getString("filter", null));
         if (preferences.getBoolean(WELCOME_SEEN, false)) {
             startCameraScreen();
         } else {
@@ -660,7 +653,7 @@ public final class CameraActivity extends ComponentActivity {
         if (videoQualitySurface.getVisibility() == View.VISIBLE && (canChange || opening)) {
             updateVideoQualityPanel(canChange);
         } else if (filterPanel.getVisibility() == View.VISIBLE && (canChange || opening)) {
-            filterPanel.update(filter, videoFilter, canChange);
+            filterPanel.update(filter, canChange);
         } else if (optionPanel.getVisibility() == View.VISIBLE && (canChange || opening)) {
             optionPanel.refresh(canChange);
         } else if (!canChange) {
@@ -848,7 +841,7 @@ public final class CameraActivity extends ComponentActivity {
         boolean video = isVideoMode();
         boolean ready = canChange && camera != null;
         boolean videoTorchDuringRecording = video && recording != null && camera != null
-                && !busy && !videoEffectFailed;
+                && !busy;
         boolean flashEnabled = (ready || videoTorchDuringRecording)
                 && (video ? flashAvailable : photoFlashAvailable());
         boolean flashOn = video ? torchActive() : flashEnabled && photoFlash != ImageCapture.FLASH_MODE_OFF;
@@ -982,8 +975,8 @@ public final class CameraActivity extends ComponentActivity {
                     addQuickRow(quickRows, gridButton, levelButton);
                 }
                 case VIDEO -> {
-                    addQuickRow(quickRows, flashButton, exposureButton, filterButton);
-                    addQuickRow(quickRows, gridButton, formatButton, levelButton);
+                    addQuickRow(quickRows, flashButton, exposureButton, formatButton);
+                    addQuickRow(quickRows, gridButton, levelButton);
                 }
                 case PORTRAIT -> {
                     addQuickRow(quickRows, flashButton, timerButton, exposureButton);
@@ -1012,7 +1005,6 @@ public final class CameraActivity extends ComponentActivity {
             case 3 -> "▣";
             default -> "4:3";
         };
-        CaptureFilter activeFilter = photo ? filter : videoFilter;
         styleShortcut(flashButton, photo && activeFlash && photoFlash == ImageCapture.FLASH_MODE_AUTO ? "flash-auto" : "⚡", photo ? "Flash" : "Linterna", photo ? "Flash" : "Linterna",
                 ready && flash, activeFlash);
         styleShortcut(depthButton, "ƒ", "Profundidad", "Desenfoque de retrato",
@@ -1024,8 +1016,8 @@ public final class CameraActivity extends ComponentActivity {
         boolean exposure = ready && camera.getCameraInfo().getExposureState().isExposureCompensationSupported();
         styleShortcut(exposureButton, "±", "Exposición", "Compensación de exposición",
                 exposure, exposure && camera.getCameraInfo().getExposureState().getExposureCompensationIndex() != 0);
-        styleShortcut(filterButton, "◈", "Estilos", "Estilos · " + activeFilter.label,
-                canChange, activeFilter != CaptureFilter.ORIGINAL);
+        styleShortcut(filterButton, "◈", "Estilos", "Filtros de foto · " + filter.label,
+                canChange, filter != CaptureFilter.ORIGINAL);
         styleShortcut(aspectButton, ratio, "Proporción", "Proporción de foto " + ratio,
                 canChange && photo && captureMode != Mode.PANORAMA, false);
         styleShortcut(nightButton, "☾", "Noche", "Modo Noche",
@@ -1226,7 +1218,7 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void updateVideoQualityPanel(boolean enabled) {
-        videoQualityPanel.update(enabled, canEnableVideoHdr(), videoHdrActive,
+        videoQualityPanel.update(enabled, videoHdrAvailable, videoHdrActive,
                 videoSizes, activeVideoSize, videoRates, activeVideoFps);
     }
 
@@ -1354,10 +1346,6 @@ public final class CameraActivity extends ComponentActivity {
                     editor.apply();
                     refreshCamera();
                 });
-    }
-
-    private boolean canEnableVideoHdr() {
-        return videoHdrAvailable && videoFilter == CaptureFilter.ORIGINAL;
     }
 
     private void centerMode() {
@@ -1652,23 +1640,12 @@ public final class CameraActivity extends ComponentActivity {
 
     private void showFilters() {
         openOptionPanel();
-        filterPanel.show(filter, videoFilter);
+        filterPanel.show(filter);
         filterSurface.reveal();
     }
 
-    private void chooseFilter(CaptureFilter choice, boolean video) {
-        if (opening || busy || recording != null || countdown > 0) return;
-        if (video) {
-            boolean changed = choice != videoFilter;
-            videoFilter = choice;
-            getPreferences(MODE_PRIVATE).edit().putString("video_filter", choice.name()).apply();
-            if (isVideoMode() && hasPermission(Manifest.permission.CAMERA) && (changed || videoCapture == null)) {
-                openCamera();
-            } else {
-                updateControls();
-            }
-            return;
-        }
+    private void chooseFilter(CaptureFilter choice) {
+        if (!canChangeModes()) return;
         filter = choice;
         getPreferences(MODE_PRIVATE).edit().putString("filter", filter.name()).apply();
         if (!isVideoMode()) {
@@ -1775,7 +1752,6 @@ public final class CameraActivity extends ComponentActivity {
     private void showBindingError(Exception error) {
         opening = false;
         hideQuickPanel();
-        closeVideoLook();
         Log.w(TAG, "Camera binding failed", error);
         status.setText(R.string.camera_error);
         permissionButton.setText(R.string.camera_retry);
@@ -1814,7 +1790,7 @@ public final class CameraActivity extends ComponentActivity {
         nightActive = captureMode == Mode.PHOTO && !live && prefs.getBoolean(NIGHT, false);
         hardwareNight = nightActive && allowExtensions && extensions != null
                 && extensions.isExtensionAvailable(lens, ExtensionMode.NIGHT);
-        videoHdrActive = isVideoMode() && videoFilter == CaptureFilter.ORIGINAL && videoHdrAvailable
+        videoHdrActive = isVideoMode() && videoHdrAvailable
                 && prefs.getInt(CameraSettingsActivity.VIDEO_HDR, 0) == 1;
         hdrActive = captureMode == Mode.PHOTO && !live && !nightActive && hdrAvailable
                 && prefs.getInt(CameraSettingsActivity.HDR, 0) == 1;
@@ -1837,17 +1813,7 @@ public final class CameraActivity extends ComponentActivity {
         if (viewport != null) cases.setViewPort(viewport);
 
         provider.unbindAll();
-        closeVideoLook();
-        videoEffectFailed = false;
         if (isVideoMode()) {
-            if (videoFilter != CaptureFilter.ORIGINAL) {
-                if (videoEffectsThread == null) {
-                    videoEffectsThread = new HandlerThread("Fotograma video effects");
-                    videoEffectsThread.start();
-                }
-                videoLook = new VideoLook(videoFilter, new Handler(videoEffectsThread.getLooper()),
-                        this::onVideoEffectError);
-            }
             var range = videoHdrActive ? DynamicRange.HLG_10_BIT : DynamicRange.SDR;
             videoSizes = java.util.Set.copyOf(videoCapabilities.getSupportedQualities(range));
             Quality quality = qualities.get(prefs.getString(CameraSettingsActivity.QUALITY, AUTO_QUALITY));
@@ -1937,7 +1903,6 @@ public final class CameraActivity extends ComponentActivity {
                                        android.util.Range<Integer> fps) {
         var session = new SessionConfig.Builder(List.of(preview, capture));
         if (viewport != null) session.setViewPort(viewport);
-        if (videoLook != null) session.addEffect(videoLook.effect);
         if (fps != null) session.setFrameRateRange(fps);
         CameraHardware.configureMotionExposure(session, !videoHdrActive, null);
         return session.build();
@@ -2038,30 +2003,6 @@ public final class CameraActivity extends ComponentActivity {
         int height = choice == 1 ? 9 : choice == 2 ? 1 : 3;
         return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
                 ? new Rational(width, height) : new Rational(height, width);
-    }
-
-    private void onVideoEffectError(VideoLook failedLook, Throwable error) {
-        runOnUiThread(() -> {
-            if (videoLook != failedLook || isDestroyed()) {
-                return;
-            }
-            Log.w(TAG, "Video effect failed", error);
-            videoEffectFailed = true;
-            videoCapture = null;
-            if (recording != null && !busy) {
-                busy = true;
-                recording.stop();
-            }
-            status.setText(R.string.video_effect_error);
-            updateControls();
-        });
-    }
-
-    private void closeVideoLook() {
-        if (videoLook != null) {
-            videoLook.close();
-            videoLook = null;
-        }
     }
 
     private void capture() {
@@ -2375,7 +2316,6 @@ public final class CameraActivity extends ComponentActivity {
         try {
             pending = library.newCapture(true);
             File target = pending;
-            CaptureFilter selected = videoFilter;
             boolean hdr = videoHdrActive;
             var prepared = videoCapture.getOutput().prepareRecording(this,
                     new FileOutputOptions.Builder(target).setLocation(captureLocation()).build());
@@ -2393,11 +2333,6 @@ public final class CameraActivity extends ComponentActivity {
                     recording = null;
                     recordingPaused = false;
                     pausePending = false;
-                    if (videoEffectFailed) {
-                        target.delete();
-                        finishCapture(getString(R.string.video_effect_error));
-                        return;
-                    }
                     String message = "Video guardado en Biblioteca";
                     try {
                         boolean interruptedWithData = result.getError()
@@ -2408,8 +2343,7 @@ public final class CameraActivity extends ComponentActivity {
                         }
                         File info = CaptureMetadata.videoInfo(target);
                         try {
-                            java.nio.file.Files.write(info.toPath(), ("Filtro: " + selected.label
-                                    + "\nHDR: " + (hdr ? "HLG de 10 bits" : "desactivado")
+                            java.nio.file.Files.write(info.toPath(), ("Filtro: Original\nHDR: " + (hdr ? "HLG de 10 bits" : "desactivado")
                                     + "\nISO y exposición por fotograma no disponibles")
                                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
                             library.publish(target);
@@ -2477,10 +2411,6 @@ public final class CameraActivity extends ComponentActivity {
     @Override
     protected void onDestroy() {
         clearPanorama();
-        closeVideoLook();
-        if (videoEffectsThread != null) {
-            videoEffectsThread.quitSafely();
-        }
         super.onDestroy();
     }
 }

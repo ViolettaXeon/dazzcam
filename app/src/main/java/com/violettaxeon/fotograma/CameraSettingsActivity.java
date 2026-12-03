@@ -94,7 +94,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
         choice(video, "Calidad de video", "MP4", "Opciones del lente actual.", qualityIndex,
                 index -> draft.putString(QUALITY, qualities[index]), qualities);
         choice(video, "HDR de video", "HLG", getIntent().getBooleanExtra("video_hdr_available", false)
-                        ? "Disponible con el filtro Original." : "Este lente no ofrece HLG de 10 bits.",
+                        ? "" : "Este lente no ofrece HLG de 10 bits.",
                 draft.getInt(VIDEO_HDR), index -> draft.putInt(VIDEO_HDR, index),
                 "Desactivado", "HLG de 10 bits");
 

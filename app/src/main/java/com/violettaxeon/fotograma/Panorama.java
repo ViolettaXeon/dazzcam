@@ -44,11 +44,7 @@ final class Panorama {
                 Rect source = new Rect(start - x[i], top - y[i], end - x[i], bottom - y[i]);
                 canvas.drawBitmap(photos[i], source, new Rect(start, 0, end, bottom - top), paint);
             }
-            Bitmap filtered = FilmPhoto.applyFilter(result, filter);
-            if (filtered != result) {
-                result.recycle();
-                result = filtered;
-            }
+            FilmPhoto.applyFilter(result, filter);
             try (var stream = new FileOutputStream(destination)) {
                 if (!result.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
                     throw new IOException("No se pudo guardar la panorámica");

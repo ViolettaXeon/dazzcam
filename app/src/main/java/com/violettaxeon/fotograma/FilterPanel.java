@@ -15,19 +15,14 @@ import androidx.core.view.AccessibilityDelegateCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
-import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.function.Consumer;
 
 final class FilterPanel extends LinearLayout {
-    interface Selection {
-        void choose(CaptureFilter filter, boolean video);
-    }
-
     private final ScrollView scroll;
-    private final EnumMap<CaptureFilter, View> videoTiles = new EnumMap<>(CaptureFilter.class);
     private final EnumMap<CaptureFilter, View> photoTiles = new EnumMap<>(CaptureFilter.class);
 
-    FilterPanel(Context context, Runnable back, Selection selection) {
+    FilterPanel(Context context, Runnable back, Consumer<CaptureFilter> selection) {
         super(context);
         setVisibility(GONE);
         setOrientation(VERTICAL);
@@ -57,8 +52,7 @@ final class FilterPanel extends LinearLayout {
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
 
         int columns = getResources().getConfiguration().screenWidthDp > 540 ? 4 : 3;
-        addSection(content, columns, true, selection, videoTiles);
-        addSection(content, columns, false, selection, photoTiles);
+        addSection(content, columns, selection);
     }
 
     void fitHeight(int screenHeight) {
@@ -69,30 +63,26 @@ final class FilterPanel extends LinearLayout {
         scroll.setLayoutParams(layout);
     }
 
-    void show(CaptureFilter photo, CaptureFilter video) {
-        update(photo, video, true);
+    void show(CaptureFilter photo) {
+        update(photo, true);
         scroll.scrollTo(0, 0);
         setVisibility(VISIBLE);
     }
 
-    void update(CaptureFilter photo, CaptureFilter video, boolean canSelect) {
-        updateTiles(videoTiles, video, canSelect);
+    void update(CaptureFilter photo, boolean canSelect) {
         updateTiles(photoTiles, photo, canSelect);
     }
 
-    private void addSection(LinearLayout content, int columns, boolean video, Selection selection,
-                            EnumMap<CaptureFilter, View> tiles) {
+    private void addSection(LinearLayout content, int columns, Consumer<CaptureFilter> selection) {
         Context context = getContext();
-        var section = CaptureUi.label(context, context.getString(video ? R.string.filter_video_section
-                : R.string.filter_photo_section), 13, CaptureUi.accent(context));
+        var section = CaptureUi.label(context, context.getString(R.string.filter_photo_section), 13, CaptureUi.accent(context));
         section.setGravity(Gravity.START);
         section.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         section.setPadding(dp(4), dp(9), 0, dp(6));
         ViewCompat.setAccessibilityHeading(section, true);
         content.addView(section, new LayoutParams(-1, -2));
 
-        CaptureFilter[] filters = Arrays.stream(CaptureFilter.values())
-                .filter(filter -> filter.availableIn(video)).toArray(CaptureFilter[]::new);
+        CaptureFilter[] filters = CaptureFilter.values();
         for (int start = 0; start < filters.length; start += columns) {
             LinearLayout row = new LinearLayout(context);
             row.setBaselineAligned(false);
@@ -105,9 +95,9 @@ final class FilterPanel extends LinearLayout {
                 if (column > 0) tileLayout.setMarginStart(dp(5));
                 if (index < filters.length) {
                     CaptureFilter filter = filters[index];
-                    View tile = tile(filter, () -> selection.choose(filter, video));
+                    View tile = tile(filter, () -> selection.accept(filter));
                     row.addView(tile, tileLayout);
-                    tiles.put(filter, tile);
+                    photoTiles.put(filter, tile);
                 } else {
                     row.addView(new View(context), tileLayout);
                 }
