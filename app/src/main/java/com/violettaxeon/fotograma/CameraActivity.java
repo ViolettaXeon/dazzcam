@@ -412,7 +412,7 @@ public final class CameraActivity extends ComponentActivity {
         modeScroll.setFadingEdgeLength(dp(10));
         modeScroll.addView(modeTrack);
         for (Mode option : Mode.values()) {
-            TextView button = CaptureUi.control(this, option.label, view -> selectMode(option));
+            TextView button = CaptureUi.control(this, option.label, view -> openModeControls(option));
             button.setText(option.label.toUpperCase(java.util.Locale.ROOT));
             button.setMinHeight(dp(40));
             button.setTextSize(11);
@@ -1522,6 +1522,16 @@ public final class CameraActivity extends ComponentActivity {
 
     private boolean isVideoMode() {
         return captureMode == Mode.VIDEO;
+    }
+
+    private void openModeControls(Mode option) {
+        if (!canChangeModes()) return;
+        if (captureMode == option && controlsBack.isEnabled()
+                && quickPanel.getVisibility() == View.VISIBLE && !optionsFromControls
+                && captureDock.getVisibility() == View.GONE) return;
+        selectMode(option);
+        hideQuickPanel();
+        showQuickPanel();
     }
 
     private void selectMode(Mode option) {
