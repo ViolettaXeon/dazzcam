@@ -14,7 +14,16 @@ enum CaptureFilter {
     DAYDREAM("Daydream", new FilterRecipe(-26, 83, -74, 12, 0, 100, -100, 100, 53, 22, 15, 0, 0, 12, 0)),
     SOFT_FILTER("Soft Filter", new FilterRecipe(-15, 100, 100, 0, -36, -26, 0, 30, 33, 26, 100, 0, 0, 0, 0)),
     PASTEL("Pastel", new FilterRecipe(0, 0, -60, 80, -50, 0, 0, 20, 30, 0, 0, 0, 0, 0, 0)),
-    SOFT_AESTHETIC("Soft Aesthetic", new FilterRecipe(-15, 100, 100, 0, -36, -26, -30, 30, 33, 26, 100, 0, 0, 0, 0));
+    SOFT_AESTHETIC("Soft Aesthetic", new FilterRecipe(-15, 100, 100, 0, -36, -26, -30, 30, 33, 26, 100, 0, 0, 0, 0)),
+    JAPANCORE("Japancore Aesthetic", new FilterRecipe(0, 0, -100, 35, -28, 22, 0, 9, 0, 0, 0, 28, 0, 0, 0)),
+    NOSTALGIC_NIGHTS("Nostalgic Nights", new FilterRecipe(-59, 9, 100, -17, 18, 100, 35, 26, -57, -100, -30, 10, 100, 0, 30)),
+    TWILIGHT_RECIPE("Twilight Filter", new FilterRecipe(-100, 100, 100, 0, -70, -87, -20, 0, -38, -100, -60, 0, 0, 0, 100)),
+
+    // These four palette references supply colors rather than adjustment values.
+    NEW_MOON("New Moon", new FilterRecipe(-12, 20, -21, 17, 2, 5, 11, 8, -14, 59, -13, 0, 7, 0, 15)),
+    ECLIPSE("Eclipse", new FilterRecipe(-14, 8, -17, -14, 27, -11, 26, -51, -10, 6, 14, 0, 25, 0, 28)),
+    BREAKING_DAWN_1("Breaking Dawn · Parte 1", new FilterRecipe(9, 22, -20, 26, -14, 15, -7, 16, 11, 76, 18, 0, 4, 0, 7)),
+    BREAKING_DAWN_2("Breaking Dawn · Parte 2", new FilterRecipe(-8, 14, -11, -12, 29, 2, 23, 8, 1, 9, 47, 0, 16, 0, 17));
 
     final String label;
     final FilterRecipe recipe;
