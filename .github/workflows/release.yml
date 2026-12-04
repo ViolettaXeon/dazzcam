@@ -27,9 +27,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
       - name: Preparar Android SDK
-        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+        run: |
+          set -euo pipefail
+          manager="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          "$manager" 'platforms;android-37.0' 'build-tools;37.0.0'
       - name: Firmar APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
