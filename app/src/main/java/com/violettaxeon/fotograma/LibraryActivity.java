@@ -1,11 +1,13 @@
 package com.violettaxeon.fotograma;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.content.ClipData;
 import android.content.Intent;
 import android.widget.ImageButton;
 import android.graphics.Color;
 import android.media.ThumbnailUtils;
+import android.media.MediaMetadataRetriever;
 import android.os.Bundle;
 import android.util.Log;
 import android.util.LruCache;
@@ -15,7 +17,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
-import android.widget.GridView;
+import android.widget.ListView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.MediaController;
@@ -27,6 +29,7 @@ import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import androidx.core.content.FileProvider;
+import androidx.exifinterface.media.ExifInterface;
 
 import java.io.File;
 import java.io.IOException;
@@ -43,6 +46,7 @@ public final class LibraryActivity extends ComponentActivity {
     private final ExecutorService exports = Executors.newSingleThreadExecutor();
     private final Set<File> marked = new LinkedHashSet<>();
     private CaptureAdapter adapter;
+    private final java.util.Map<File, Float> ratios = new java.util.concurrent.ConcurrentHashMap<>();
     private LinearLayout batchActions;
     private TextView selectionCount;
     private boolean working, cropping;
@@ -129,24 +133,29 @@ public final class LibraryActivity extends ComponentActivity {
                     16, CaptureUi.muted(this));
             screen.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
         } else {
-            GridView grid = new GridView(this);
-            grid.setNumColumns(GridView.AUTO_FIT);
-            grid.setColumnWidth(dp(102));
-            grid.setVerticalSpacing(dp(8));
-            grid.setHorizontalSpacing(dp(8));
-            grid.setPadding(0, dp(14), 0, 0);
-            adapter = new CaptureAdapter(captures);
-            grid.setAdapter(adapter);
-            grid.setOnItemClickListener((parent, view, position, id) -> {
-                if (working) return;
-                if (marked.isEmpty()) showItem(captures[position]);
-                else toggleMarked(captures[position]);
+            ListView mosaic = new ListView(this);
+            mosaic.setDivider(null);
+            mosaic.setPadding(0, dp(10), 0, 0);
+            mosaic.setClipToPadding(false);
+            mosaic.setItemsCanFocus(true);
+            mosaic.setVerticalScrollBarEnabled(false);
+            var rows = new CaptureAdapter();
+            adapter = rows;
+            mosaic.setAdapter(rows);
+            mosaic.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
+                    rows.setWidth(r - l));
+            screen.addView(mosaic, new LinearLayout.LayoutParams(-1, 0, 1));
+            images.execute(() -> {
+                List<Capture> tiles = new ArrayList<>(captures.length);
+                for (int i = 0; i < captures.length; i++) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    File file = captures[i];
+                    tiles.add(new Capture(file, ratios.computeIfAbsent(file, LibraryActivity::aspectOf), i));
+                }
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && adapter == rows) rows.setCaptures(tiles);
+                });
             });
-            grid.setOnItemLongClickListener((parent, view, position, id) -> {
-                if (!working) toggleMarked(captures[position]);
-                return true;
-            });
-            screen.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
             batchActions = new LinearLayout(this);
             batchActions.setGravity(Gravity.CENTER_VERTICAL);
             selectionCount = CaptureUi.label(this, "", 14, CaptureUi.text(this));
@@ -365,7 +374,10 @@ public final class LibraryActivity extends ComponentActivity {
             runOnUiThread(() -> {
                 working = false;
                 if (isDestroyed()) return;
-                for (File file : removed) thumbnails.remove(file);
+                for (File file : removed) {
+                    thumbnails.remove(file);
+                    ratios.remove(file);
+                }
                 marked.removeAll(removed);
                 showLibrary();
                 toast("Eliminados " + removed.size() + " de " + files.size());
@@ -429,34 +441,115 @@ public final class LibraryActivity extends ComponentActivity {
         return CaptureUi.dp(this, value);
     }
 
+    private static float aspectOf(File file) {
+        try {
+            int width, height, rotation;
+            if (PrivateLibrary.isVideo(file)) {
+                try (var video = new MediaMetadataRetriever()) {
+                    video.setDataSource(file.getAbsolutePath());
+                    width = Integer.parseInt(video.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                    height = Integer.parseInt(video.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                    String degrees = video.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+                    rotation = degrees == null ? 0 : Integer.parseInt(degrees);
+                }
+            } else {
+                var options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+                width = options.outWidth;
+                height = options.outHeight;
+                rotation = new ExifInterface(file).getRotationDegrees();
+            }
+            if (width > 0 && height > 0) {
+                return rotation % 180 == 0 ? width / (float) height : height / (float) width;
+            }
+        } catch (IOException | RuntimeException error) {
+            Log.w(TAG, "Capture dimensions unavailable", error);
+        }
+        return 1f;
+    }
+
+    private record Capture(File file, float aspect, int index) {}
+    private record MosaicRow(List<Capture> captures, float height, int width) {}
+
     private final class CaptureAdapter extends BaseAdapter {
-        private final File[] files;
+        private final List<MosaicRow> rows = new ArrayList<>();
+        private List<Capture> captures = List.of();
+        private final int gap = dp(4);
+        private int width;
 
-        CaptureAdapter(File[] files) {
-            this.files = files;
+        void setWidth(int width) {
+            if (this.width == width || width <= 0) return;
+            this.width = width;
+            reflow();
         }
 
-        @Override
-        public int getCount() {
-            return files.length;
+        void setCaptures(List<Capture> captures) {
+            this.captures = captures;
+            reflow();
         }
 
-        @Override
-        public File getItem(int position) {
-            return files[position];
+        private void reflow() {
+            if (width <= 0) return;
+            rows.clear();
+            float target = Math.min(dp(176), width * .43f);
+            int from = 0;
+            while (from < captures.size()) {
+                int to = from + 1;
+                float totalAspect = captures.get(from).aspect();
+                float rowHeight = width / totalAspect;
+                while (to < captures.size() && rowHeight > target && width > gap * (to - from)) {
+                    float nextAspect = totalAspect + captures.get(to).aspect();
+                    float nextHeight = (width - gap * (to - from)) / nextAspect;
+                    if (nextHeight < target && target - nextHeight > rowHeight - target) break;
+                    totalAspect = nextAspect;
+                    rowHeight = nextHeight;
+                    to++;
+                }
+                int contentWidth = width - gap * (to - from - 1);
+                float height = to == captures.size() ? Math.min(rowHeight, target) : rowHeight;
+                int usedWidth = Math.min(contentWidth, Math.round(height * totalAspect));
+                rows.add(new MosaicRow(captures.subList(from, to), height, usedWidth));
+                from = to;
+            }
+            notifyDataSetChanged();
         }
 
-        @Override
-        public long getItemId(int position) {
-            return position;
-        }
+        @Override public int getCount() { return rows.size(); }
+        @Override public MosaicRow getItem(int position) { return rows.get(position); }
+        @Override public long getItemId(int position) { return position; }
+        @Override public boolean isEnabled(int position) { return false; }
 
         @Override
         public View getView(int position, View previous, ViewGroup parent) {
-            CaptureTile tile = previous instanceof CaptureTile
-                    ? (CaptureTile) previous : new CaptureTile();
-            tile.bind(getItem(position), position);
-            return tile;
+            LinearLayout row = previous instanceof LinearLayout existing
+                    ? existing : new LinearLayout(LibraryActivity.this);
+            MosaicRow data = getItem(position);
+            int height = Math.max(1, Math.round(data.height()));
+            row.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, height + gap));
+            row.setPadding(0, 0, 0, gap);
+            row.setBaselineAligned(false);
+            int used = 0;
+            for (int i = 0; i < data.captures().size(); i++) {
+                Capture capture = data.captures().get(i);
+                CaptureTile tile;
+                if (i < row.getChildCount()) tile = (CaptureTile) row.getChildAt(i);
+                else {
+                    tile = new CaptureTile();
+                    row.addView(tile);
+                }
+                int available = Math.max(1, data.width() - used);
+                int tileWidth = i == data.captures().size() - 1 ? available
+                        : Math.max(1, Math.min(available, Math.round(data.height() * capture.aspect())));
+                var layout = new LinearLayout.LayoutParams(tileWidth, height);
+                if (i > 0) layout.setMarginStart(gap);
+                tile.setLayoutParams(layout);
+                tile.bind(capture.file(), capture.index());
+                used += tileWidth;
+            }
+            int remaining = row.getChildCount() - data.captures().size();
+            if (remaining > 0) row.removeViews(data.captures().size(), remaining);
+            return row;
         }
     }
 
@@ -467,11 +560,20 @@ public final class LibraryActivity extends ComponentActivity {
 
         CaptureTile() {
             super(LibraryActivity.this);
-            setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, dp(112)));
+            setFocusable(true);
+            setOnClickListener(view -> {
+                if (working || bound == null) return;
+                if (marked.isEmpty()) showItem(bound);
+                else toggleMarked(bound);
+            });
+            setOnLongClickListener(view -> {
+                if (!working && bound != null) toggleMarked(bound);
+                return true;
+            });
             setBackground(CaptureUi.liquidGlass(LibraryActivity.this, false, true));
             setClipToOutline(true);
             image = new ImageView(LibraryActivity.this);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             addView(image, new FrameLayout.LayoutParams(-1, -1));
             badge = CaptureUi.label(LibraryActivity.this, "▶", 18, Color.WHITE);
             badge.setBackground(CaptureUi.liquidGlass(LibraryActivity.this, false, false));
@@ -503,9 +605,9 @@ public final class LibraryActivity extends ComponentActivity {
                 return;
             }
             try {
-                Size size = new Size(dp(160), dp(160));
+                Size size = new Size(480, 480);
                 Bitmap bitmap = video ? ThumbnailUtils.createVideoThumbnail(file, size, null)
-                        : ThumbnailUtils.createImageThumbnail(file, size, null);
+                        : FilmPhoto.readUpright(file, 480);
                 thumbnails.put(file, bitmap);
                 runOnUiThread(() -> {
                     if (!isDestroyed() && file.equals(bound)) {

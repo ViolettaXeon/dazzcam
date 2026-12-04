@@ -26,9 +26,9 @@ import androidx.camera.view.PreviewView;
 import androidx.lifecycle.Observer;
 
 final class StartupSplash extends FrameLayout {
-    private static final long DRAW_MS = 3220;
-    private static final long PULSE_MS = 600;
-    private static final long CAMERA_TIMEOUT_MS = 1700;
+    private static final long DRAW_MS = 1180;
+    private static final long PULSE_MS = 320;
+    private static final long CAMERA_TIMEOUT_MS = 1550;
     private final ComponentActivity activity;
     private final Runnable onFinished;
     private final PreviewView camera;
@@ -63,7 +63,9 @@ final class StartupSplash extends FrameLayout {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
 
         var logo = new DrawingLogo(activity);
-        int size = CaptureUi.dp(activity, 192);
+        var configuration = getResources().getConfiguration();
+        int available = Math.min(configuration.screenWidthDp, configuration.screenHeightDp);
+        int size = CaptureUi.dp(activity, Math.min(272, Math.round(available * .84f)));
         addView(logo, new LayoutParams(size, size, Gravity.CENTER));
 
         drawing = ValueAnimator.ofFloat(0f, DRAW_MS + PULSE_MS);
@@ -166,7 +168,7 @@ final class StartupSplash extends FrameLayout {
     private void exitIfReady() {
         if (!introFinished || !ready || exiting || !isAttachedToWindow()) return;
         exiting = true;
-        animate().alpha(0f).setDuration(180).withEndAction(() -> {
+        animate().alpha(0f).setDuration(150).withEndAction(() -> {
             if (getParent() instanceof ViewGroup parent) parent.removeView(this);
             if (!activity.isFinishing() && !activity.isDestroyed()) onFinished.run();
         }).start();
