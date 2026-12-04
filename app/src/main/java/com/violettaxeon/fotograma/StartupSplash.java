@@ -1,19 +1,32 @@
 package com.violettaxeon.fotograma;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 
 import androidx.activity.ComponentActivity;
 import androidx.camera.view.PreviewView;
 import androidx.lifecycle.Observer;
 
 final class StartupSplash extends FrameLayout {
-    private static final long INTRO_MS = 530;
+    private static final long INTRO_MS = 780;
     private static final long CAMERA_TIMEOUT_MS = 1700;
     private final ComponentActivity activity;
     private final Runnable onFinished;
@@ -22,6 +35,7 @@ final class StartupSplash extends FrameLayout {
         if (state == PreviewView.StreamState.STREAMING) markReady();
     };
     private final Runnable timeout = this::markReady;
+    private final ValueAnimator drawing;
     private boolean introFinished;
     private boolean ready;
     private boolean exiting;
@@ -47,33 +61,62 @@ final class StartupSplash extends FrameLayout {
         setClickable(true);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
 
-        var disk = new FrameLayout(activity);
-        disk.setBackground(CaptureUi.rounded(activity, activity.getColor(R.color.fotograma_icon_background),
-                Color.TRANSPARENT, 100));
-        disk.setClipToOutline(true);
-        int size = CaptureUi.dp(activity, 152);
-        addView(disk, new LayoutParams(size, size, Gravity.CENTER));
+        var logo = new DrawingLogo(activity);
+        int size = CaptureUi.dp(activity, 192);
+        addView(logo, new LayoutParams(size, size, Gravity.CENTER));
 
-        var icon = new ImageView(activity);
-        icon.setImageResource(R.drawable.fotograma_icon_art);
-        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        disk.addView(icon, new LayoutParams(-1, -1));
-        disk.setScaleX(.92f);
-        disk.setScaleY(.92f);
-        icon.setAlpha(0f);
-        icon.setScaleX(.76f);
-        icon.setScaleY(.76f);
-        icon.setRotation(-10f);
-        var easing = new PathInterpolator(.2f, 0f, .18f, 1f);
-        post(() -> {
-            disk.animate().scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(easing).start();
-            icon.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(0f).setStartDelay(65)
-                    .setDuration(INTRO_MS - 65).setInterpolator(easing)
-                    .withEndAction(() -> {
-                        introFinished = true;
-                        exitIfReady();
-                    }).start();
+        drawing = ValueAnimator.ofFloat(0f, 1f);
+        drawing.setDuration(INTRO_MS);
+        drawing.setInterpolator(new PathInterpolator(.32f, 0f, .32f, 1f));
+        drawing.addUpdateListener(animator -> {
+            logo.progress = (float) animator.getAnimatedValue();
+            logo.invalidate();
         });
+        drawing.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                introFinished = true;
+                exitIfReady();
+            }
+        });
+        post(drawing::start);
+    }
+
+    private static final class DrawingLogo extends View {
+        private final Bitmap bitmap;
+        private final Paint art = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint mask = new Paint();
+        private final Matrix transform = new Matrix();
+        private final RectF bounds = new RectF();
+        private final LinearGradient leadingEdge = new LinearGradient(0, 0, 1, -1,
+                Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP);
+        private float progress;
+
+        DrawingLogo(Context context) {
+            super(context);
+            bitmap = BitmapFactory.decodeResource(getResources(), R.drawable.fotograma_splash_art);
+            mask.setShader(leadingEdge);
+            mask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (progress == 0f) return;
+            float size = getWidth();
+            bounds.set(0f, 0f, size, getHeight());
+            if (progress == 1f) {
+                canvas.drawBitmap(bitmap, null, bounds, art);
+                return;
+            }
+            float edge = size * (.1f + .8f * progress);
+            float feather = size * .045f;
+            transform.setScale(feather, feather);
+            transform.postTranslate(edge, size - edge);
+            leadingEdge.setLocalMatrix(transform);
+            int layer = canvas.saveLayer(bounds, null);
+            canvas.drawBitmap(bitmap, null, bounds, art);
+            canvas.drawRect(bounds, mask);
+            canvas.restoreToCount(layer);
+        }
     }
 
     private void markReady() {
@@ -84,6 +127,8 @@ final class StartupSplash extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         removeCallbacks(timeout);
+        drawing.removeAllListeners();
+        drawing.cancel();
         if (camera != null) camera.getPreviewStreamState().removeObserver(cameraState);
         super.onDetachedFromWindow();
     }
