@@ -18,7 +18,7 @@ import android.graphics.Shader;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.PathInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 
 import androidx.activity.ComponentActivity;
@@ -26,7 +26,8 @@ import androidx.camera.view.PreviewView;
 import androidx.lifecycle.Observer;
 
 final class StartupSplash extends FrameLayout {
-    private static final long INTRO_MS = 780;
+    private static final long DRAW_MS = 3220;
+    private static final long PULSE_MS = 600;
     private static final long CAMERA_TIMEOUT_MS = 1700;
     private final ComponentActivity activity;
     private final Runnable onFinished;
@@ -65,11 +66,11 @@ final class StartupSplash extends FrameLayout {
         int size = CaptureUi.dp(activity, 192);
         addView(logo, new LayoutParams(size, size, Gravity.CENTER));
 
-        drawing = ValueAnimator.ofFloat(0f, 1f);
-        drawing.setDuration(INTRO_MS);
-        drawing.setInterpolator(new PathInterpolator(.32f, 0f, .32f, 1f));
+        drawing = ValueAnimator.ofFloat(0f, DRAW_MS + PULSE_MS);
+        drawing.setDuration(DRAW_MS + PULSE_MS);
+        drawing.setInterpolator(new LinearInterpolator());
         drawing.addUpdateListener(animator -> {
-            logo.progress = (float) animator.getAnimatedValue();
+            logo.elapsed = (float) animator.getAnimatedValue();
             logo.invalidate();
         });
         drawing.addListener(new AnimatorListenerAdapter() {
@@ -82,40 +83,69 @@ final class StartupSplash extends FrameLayout {
     }
 
     private static final class DrawingLogo extends View {
-        private final Bitmap bitmap;
+        private static final float ART_SIZE = 960f;
+        private final Stroke[] strokes;
         private final Paint art = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint mask = new Paint();
         private final Matrix transform = new Matrix();
         private final RectF bounds = new RectF();
-        private final LinearGradient leadingEdge = new LinearGradient(0, 0, 1, -1,
+        private final LinearGradient leadingEdge = new LinearGradient(0, 0, 0, 1,
                 Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP);
-        private float progress;
+        private float elapsed;
 
         DrawingLogo(Context context) {
             super(context);
-            bitmap = BitmapFactory.decodeResource(getResources(), R.drawable.fotograma_splash_art);
+            strokes = new Stroke[]{
+                    new Stroke(context, R.drawable.splash_stroke_yellow, 286, 180),
+                    new Stroke(context, R.drawable.splash_stroke_pink, 179, 263),
+                    new Stroke(context, R.drawable.splash_stroke_green, 271, 239),
+                    new Stroke(context, R.drawable.splash_stroke_blue, 556, 335),
+                    new Stroke(context, R.drawable.splash_stroke_purple, 542, 539),
+                    new Stroke(context, R.drawable.splash_stroke_red, 327, 667),
+                    new Stroke(context, R.drawable.splash_stroke_white, 203, 247)
+            };
             mask.setShader(leadingEdge);
             mask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            if (progress == 0f) return;
-            float size = getWidth();
-            bounds.set(0f, 0f, size, getHeight());
-            if (progress == 1f) {
-                canvas.drawBitmap(bitmap, null, bounds, art);
+            float drawProgress = Math.min(1f, elapsed / DRAW_MS) * strokes.length;
+            float pulse = Math.max(0f, (elapsed - DRAW_MS) / PULSE_MS);
+            float beat = (float) Math.sin(Math.PI * pulse);
+            float scale = 1f + .065f * beat * beat;
+            int saved = canvas.save();
+            canvas.scale(scale, scale, getWidth() / 2f, getHeight() / 2f);
+            canvas.scale(getWidth() / ART_SIZE, getHeight() / ART_SIZE);
+            for (int i = 0; i < strokes.length && i < drawProgress; i++) {
+                drawStroke(canvas, strokes[i], Math.min(1f, drawProgress - i));
+            }
+            canvas.restoreToCount(saved);
+        }
+
+        private void drawStroke(Canvas canvas, Stroke stroke, float progress) {
+            bounds.set(stroke.x(), stroke.y(), stroke.x() + stroke.art().getWidth(),
+                    stroke.y() + stroke.art().getHeight());
+            if (progress >= 1f) {
+                canvas.drawBitmap(stroke.art(), null, bounds, art);
                 return;
             }
-            float edge = size * (.1f + .8f * progress);
-            float feather = size * .045f;
-            transform.setScale(feather, feather);
-            transform.postTranslate(edge, size - edge);
+            float feather = Math.min(20f, bounds.height() / 5f);
+            float eased = progress * progress * (3f - 2f * progress);
+            float front = bounds.top - feather + (bounds.height() + feather) * eased;
+            transform.setScale(1f, feather);
+            transform.postTranslate(0f, front);
             leadingEdge.setLocalMatrix(transform);
             int layer = canvas.saveLayer(bounds, null);
-            canvas.drawBitmap(bitmap, null, bounds, art);
+            canvas.drawBitmap(stroke.art(), null, bounds, art);
             canvas.drawRect(bounds, mask);
             canvas.restoreToCount(layer);
+        }
+
+        private record Stroke(Bitmap art, int x, int y) {
+            Stroke(Context context, int resource, int x, int y) {
+                this(BitmapFactory.decodeResource(context.getResources(), resource), x, y);
+            }
         }
     }
 
