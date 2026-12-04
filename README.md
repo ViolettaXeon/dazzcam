@@ -4,7 +4,7 @@ Cámara Android con controles translúcidos, filtros de foto y una biblioteca pr
 
 - **Foto.** Elige un filtro de foto en **Estilos**. Se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
 - **Video.** Cambia a Video y pulsa el disparador para empezar o detener la grabación. La app graba con audio si le concedes acceso al micrófono. Si lo deniegas, guarda video silencioso.
-- **Biblioteca.** Abre una foto o un video para verlo. Pulsa **Exportar a la galería** para guardar una copia en `Pictures/Fotograma` o `Movies/Fotograma`. Las capturas privadas se eliminan al desinstalar la app o borrar sus datos.
+- **Biblioteca.** Abre una foto o un video para verlo. Usa el disquete para guardar una copia en `Pictures/Fotograma` o `Movies/Fotograma`. Mantén pulsada una miniatura para exportar o borrar varios archivos. Los recortes se guardan como copias en la biblioteca privada. Las capturas privadas se eliminan al desinstalar la app o borrar sus datos.
 
 ## Controles de cámara
 
@@ -22,7 +22,7 @@ Arriba a la izquierda está Formato y a la derecha están Flash o Linterna, Live
 - **HDR.** Fotograma usa la extensión de HDR o la escena HDR de Camera2 cuando el lente la ofrece. La foto se revela como JPEG. Activar HDR de foto en los controles desactiva Live y Noche. El video usa HLG de 10 bits cuando el lente y el codificador lo permiten.
 - **Foto Live.** Después de tocar el disparador, Fotograma graba un clip silencioso de unos tres segundos y toma la foto durante el clip. Puedes reproducirlo desde la foto en Biblioteca y exportar el JPEG y el MP4 por separado. Live y HDR de foto son modos de captura alternativos.
 - **Panorámica.** Toma tres fotos de izquierda a derecha y deja aproximadamente un tercio de solape entre tomas. Fotograma une las tres imágenes y aplica el estilo elegido a la panorámica resultante.
-- **Metadatos.** En la biblioteca, pulsa **Metadatos** para ver el filtro y HDR aplicados, los datos EXIF disponibles y la ubicación, si se autorizó y se obtuvo. Fotograma conserva ISO y exposición de la foto cuando los proporciona la cámara.
+- **Metadatos.** Al guardar un JPEG, Fotograma incrusta el filtro, el estado de HDR, los datos EXIF disponibles y la ubicación autorizada. Las copias recortadas conservan esos datos.
 
 ## Abrir en Android Studio
 

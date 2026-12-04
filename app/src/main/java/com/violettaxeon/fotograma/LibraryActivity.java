@@ -1,7 +1,9 @@
 package com.violettaxeon.fotograma;
 
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
+import android.content.ClipData;
+import android.content.Intent;
+import android.widget.ImageButton;
 import android.graphics.Color;
 import android.media.ThumbnailUtils;
 import android.os.Bundle;
@@ -24,10 +26,13 @@ import android.widget.VideoView;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
+import androidx.core.content.FileProvider;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,7 +41,11 @@ public final class LibraryActivity extends ComponentActivity {
     private static final String TAG = "FotogramaLibrary";
     private final ExecutorService images = Executors.newFixedThreadPool(2);
     private final ExecutorService exports = Executors.newSingleThreadExecutor();
-    private final Set<File> exporting = new HashSet<>();
+    private final Set<File> marked = new LinkedHashSet<>();
+    private CaptureAdapter adapter;
+    private LinearLayout batchActions;
+    private TextView selectionCount;
+    private boolean working, cropping;
     private final LruCache<File, Bitmap> thumbnails = new LruCache<>(8 * 1024 * 1024) {
         @Override
         protected int sizeOf(File file, Bitmap bitmap) {
@@ -45,7 +54,6 @@ public final class LibraryActivity extends ComponentActivity {
     };
     private PrivateLibrary library;
     private File selected;
-    private TextView exportButton;
     private VideoView player;
     private int videoPosition;
 
@@ -74,6 +82,12 @@ public final class LibraryActivity extends ComponentActivity {
                 }
             }
         }
+        if (state != null) {
+            var names = state.getStringArrayList("marked");
+            if (names != null) {
+                for (File file : library.list()) if (names.contains(file.getName())) marked.add(file);
+            }
+        }
         showLibrary();
     }
 
@@ -87,13 +101,15 @@ public final class LibraryActivity extends ComponentActivity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         var back = CaptureUi.navigation(this, R.drawable.camera_back, backLabel, this::navigateBack);
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        header.setBackground(CaptureUi.liquidGlass(this, false, true));
-        header.setPadding(dp(6), dp(4), dp(6), dp(4));
-        TextView heading = CaptureUi.label(this, title, 22, CaptureUi.text(this));
-        heading.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        LinearLayout.LayoutParams titleLayout = new LinearLayout.LayoutParams(0, -2, 1);
-        titleLayout.setMarginStart(dp(14));
-        header.addView(heading, titleLayout);
+        if (title != null) {
+            header.setBackground(CaptureUi.liquidGlass(this, false, true));
+            header.setPadding(dp(6), dp(4), dp(6), dp(4));
+            TextView heading = CaptureUi.label(this, title, 22, CaptureUi.text(this));
+            heading.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            LinearLayout.LayoutParams titleLayout = new LinearLayout.LayoutParams(0, -2, 1);
+            titleLayout.setMarginStart(dp(14));
+            header.addView(heading, titleLayout);
+        }
         screen.addView(header, new LinearLayout.LayoutParams(-1, -2));
         return screen;
     }
@@ -101,10 +117,13 @@ public final class LibraryActivity extends ComponentActivity {
     private void showLibrary() {
         releasePlayer();
         selected = null;
-        exportButton = null;
+        cropping = false;
         videoPosition = 0;
         LinearLayout screen = screen("Biblioteca", "Volver a cámara");
+        adapter = null;
+        batchActions = null;
         File[] captures = library.list();
+        marked.retainAll(java.util.Arrays.asList(captures));
         if (captures.length == 0) {
             TextView empty = CaptureUi.label(this, "Aquí verás las fotos y videos que captures.",
                     16, CaptureUi.muted(this));
@@ -116,9 +135,26 @@ public final class LibraryActivity extends ComponentActivity {
             grid.setVerticalSpacing(dp(8));
             grid.setHorizontalSpacing(dp(8));
             grid.setPadding(0, dp(14), 0, 0);
-            grid.setAdapter(new CaptureAdapter(captures));
-            grid.setOnItemClickListener((parent, view, position, id) -> showItem(captures[position]));
+            adapter = new CaptureAdapter(captures);
+            grid.setAdapter(adapter);
+            grid.setOnItemClickListener((parent, view, position, id) -> {
+                if (working) return;
+                if (marked.isEmpty()) showItem(captures[position]);
+                else toggleMarked(captures[position]);
+            });
+            grid.setOnItemLongClickListener((parent, view, position, id) -> {
+                if (!working) toggleMarked(captures[position]);
+                return true;
+            });
             screen.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+            batchActions = new LinearLayout(this);
+            batchActions.setGravity(Gravity.CENTER_VERTICAL);
+            selectionCount = CaptureUi.label(this, "", 14, CaptureUi.text(this));
+            batchActions.addView(selectionCount, new LinearLayout.LayoutParams(0, -2, 1));
+            addAction(batchActions, R.drawable.library_save, "Exportar selección", () -> exportFiles(List.copyOf(marked)));
+            addAction(batchActions, R.drawable.library_delete, "Borrar selección", () -> confirmDelete(List.copyOf(marked)));
+            screen.addView(batchActions, new LinearLayout.LayoutParams(-1, -2));
+            updateSelection();
         }
         setContentView(screen);
         CaptureUi.enter(screen, 8);
@@ -127,10 +163,12 @@ public final class LibraryActivity extends ComponentActivity {
     private void showItem(File file) {
         releasePlayer();
         selected = file;
+        cropping = false;
+        batchActions = null;
         boolean video = PrivateLibrary.isVideo(file);
         File companion = video ? null : PrivateLibrary.liveCompanion(file);
         boolean live = companion != null && companion.isFile();
-        LinearLayout screen = screen(video ? "Video" : live ? "Foto Live" : "Foto", "Volver a la Biblioteca");
+        LinearLayout screen = screen(null, "Volver a la Biblioteca");
         FrameLayout preview = new FrameLayout(this);
         preview.setBackgroundColor(Color.BLACK);
         LinearLayout.LayoutParams previewLayout = new LinearLayout.LayoutParams(-1, 0, 1);
@@ -148,52 +186,117 @@ public final class LibraryActivity extends ComponentActivity {
             photo.setContentDescription("Foto capturada");
             preview.addView(photo, new FrameLayout.LayoutParams(-1, -1));
             images.execute(() -> {
-                Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath());
+                Bitmap bitmap = loadPhoto(file);
                 runOnUiThread(() -> {
                     if (!isDestroyed() && photo.isAttachedToWindow()) {
                         photo.setImageBitmap(bitmap);
-                    }
+                    } else if (bitmap != null) bitmap.recycle();
                 });
             });
         }
 
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
-        if (live) {
-            actions.addView(CaptureUi.control(this, "Ver clip Live", view -> {
-                videoPosition = 0;
-                showItem(companion);
-                player.start();
-            }));
-        }
-        actions.addView(CaptureUi.control(this, "Metadatos", view -> showMetadata(file)));
+        if (live) addAction(actions, R.drawable.library_play, "Ver clip Live", () -> {
+            videoPosition = 0;
+            showItem(companion);
+            player.start();
+        });
+        addAction(actions, R.drawable.library_save, "Guardar en la galería", () -> exportFiles(List.of(file)));
+        addAction(actions, R.drawable.library_share, "Compartir", () -> share(file));
+        if (!video) addAction(actions, R.drawable.library_crop, "Recortar", () -> showCrop(file));
+        addAction(actions, R.drawable.library_delete, "Borrar", () -> confirmDelete(List.of(file)));
         screen.addView(actions, new LinearLayout.LayoutParams(-1, -2));
-        exportButton = CaptureUi.control(this, "", view -> exportFile(file));
-        updateExportButton();
-        screen.addView(exportButton, new LinearLayout.LayoutParams(-1, -2));
         setContentView(screen);
-        CaptureUi.enter(screen.getChildAt(0), 6);
         CaptureUi.enter(actions, 8);
-        CaptureUi.enter(exportButton, 8);
     }
 
-    private void showMetadata(File file) {
+    private void addAction(LinearLayout row, int icon, String label, Runnable action) {
+        ImageButton button = CaptureUi.navigation(this, icon, label, () -> {
+            if (!working) action.run();
+        });
+        button.setTooltipText(label);
+        var params = new LinearLayout.LayoutParams(dp(46), dp(46));
+        params.setMarginStart(dp(4));
+        params.setMarginEnd(dp(4));
+        row.addView(button, params);
+    }
+
+    private void share(File file) {
+        var uri = FileProvider.getUriForFile(this, getPackageName() + ".library", file);
+        String mime = PrivateLibrary.isVideo(file) ? "video/mp4" : "image/jpeg";
+        Intent send = new Intent(Intent.ACTION_SEND).setType(mime)
+                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri(file.getName(), uri));
+        startActivity(Intent.createChooser(send, "Compartir"));
+    }
+
+    private Bitmap loadPhoto(File file) {
+        try {
+            return FilmPhoto.readUpright(file, 1600);
+        } catch (IOException | RuntimeException error) {
+            Log.w(TAG, "Photo preview unavailable", error);
+            return null;
+        }
+    }
+
+    private void showCrop(File file) {
+        cropping = true;
+        LinearLayout screen = screen(null, "Cancelar recorte");
+        PhotoCropView crop = new PhotoCropView(this);
+        screen.addView(crop, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView save = CaptureUi.control(this, "Guardar copia", view -> {
+            if (working || !crop.hasPhoto()) return;
+            var bounds = crop.selection();
+            working = true;
+            saveCrop(file, bounds);
+        });
+        save.setEnabled(false);
+        screen.addView(save, new LinearLayout.LayoutParams(-1, -2));
+        setContentView(screen);
         images.execute(() -> {
-            String text;
-            try {
-                text = CaptureMetadata.describe(file);
-            } catch (IOException | RuntimeException error) {
-                Log.w(TAG, "Metadata could not be read", error);
-                text = "No se pudieron leer los metadatos";
-            }
-            String result = text;
+            Bitmap bitmap = loadPhoto(file);
             runOnUiThread(() -> {
-                if (!isDestroyed() && file.equals(selected)) {
-                    CaptureUi.showGlassDialog(new android.app.AlertDialog.Builder(this, R.style.GlassDialogTheme)
-                            .setMessage(result), "Metadatos");
+                if (!isDestroyed() && crop.isAttachedToWindow() && bitmap != null) {
+                    crop.setPhoto(bitmap);
+                    save.setEnabled(true);
+                } else if (bitmap != null) bitmap.recycle();
+            });
+        });
+    }
+
+    private void saveCrop(File file, android.graphics.RectF bounds) {
+        exports.execute(() -> {
+            File copy = null;
+            try {
+                copy = library.crop(file, bounds);
+            } catch (IOException | RuntimeException error) {
+                Log.w(TAG, "Crop failed", error);
+            }
+            File result = copy;
+            runOnUiThread(() -> {
+                working = false;
+                if (isDestroyed()) return;
+                if (result == null) toast("No se pudo guardar el recorte");
+                else {
+                    showItem(result);
+                    toast("Recorte guardado como copia");
                 }
             });
         });
+    }
+
+    private void toggleMarked(File file) {
+        if (!marked.remove(file)) marked.add(file);
+        updateSelection();
+    }
+
+    private void updateSelection() {
+        if (adapter != null) adapter.notifyDataSetChanged();
+        if (batchActions != null) {
+            batchActions.setVisibility(marked.isEmpty() ? View.GONE : View.VISIBLE);
+            selectionCount.setText(marked.size() + " en selección");
+        }
     }
 
     private void configurePlayer(File file) {
@@ -213,44 +316,75 @@ public final class LibraryActivity extends ComponentActivity {
         video.setVideoPath(file.getAbsolutePath());
     }
 
-    private void updateExportButton() {
-        boolean active = exporting.contains(selected);
-        exportButton.setEnabled(!active);
-        exportButton.setText(active ? "Exportando…" : "Exportar a la galería");
-    }
-
-    private void exportFile(File file) {
-        if (!exporting.add(file)) {
-            return;
-        }
-        updateExportButton();
+    private void exportFiles(List<File> files) {
+        if (files.isEmpty()) return;
+        working = true;
         exports.execute(() -> {
-            String message = "Guardado en la galería del teléfono";
-            try {
-                PrivateLibrary.export(getContentResolver(), file);
-            } catch (IOException | RuntimeException error) {
-                Log.w(TAG, "Export failed", error);
-                message = "No se pudo exportar el archivo";
-            }
-            String result = message;
-            runOnUiThread(() -> {
-                exporting.remove(file);
-                if (!isDestroyed()) {
-                    if (file.equals(selected)) {
-                        updateExportButton();
-                    }
-                    Toast.makeText(this, result, Toast.LENGTH_SHORT).show();
+            int count = 0;
+            for (File file : files) {
+                try {
+                    PrivateLibrary.export(getContentResolver(), file);
+                    count++;
+                } catch (IOException | RuntimeException error) {
+                    Log.w(TAG, "Export failed", error);
                 }
+            }
+            int exported = count;
+            runOnUiThread(() -> {
+                working = false;
+                if (isDestroyed()) return;
+                toast(exported == 1 && files.size() == 1 ? "Guardado en la galería"
+                        : "Exportados " + exported + " de " + files.size());
             });
         });
     }
 
+    private void confirmDelete(List<File> files) {
+        if (files.isEmpty()) return;
+        new android.app.AlertDialog.Builder(this, R.style.GlassDialogTheme)
+                .setTitle(files.size() == 1 ? "¿Borrar este archivo?" : "¿Borrar " + files.size() + " archivos?")
+                .setMessage("Se eliminarán de la biblioteca privada.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Borrar", (dialog, which) -> deleteFiles(files))
+                .show();
+    }
+
+    private void deleteFiles(List<File> files) {
+        working = true;
+        releasePlayer();
+        exports.execute(() -> {
+            List<File> removed = new ArrayList<>();
+            for (File file : files) {
+                try {
+                    library.delete(file);
+                    removed.add(file);
+                } catch (IOException | RuntimeException error) {
+                    Log.w(TAG, "Delete failed", error);
+                }
+            }
+            runOnUiThread(() -> {
+                working = false;
+                if (isDestroyed()) return;
+                for (File file : removed) thumbnails.remove(file);
+                marked.removeAll(removed);
+                showLibrary();
+                toast("Eliminados " + removed.size() + " de " + files.size());
+            });
+        });
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
     private void navigateBack() {
-        if (selected == null) {
-            finish();
-        } else {
-            showLibrary();
-        }
+        if (working) return;
+        if (cropping) showItem(selected);
+        else if (selected != null) showLibrary();
+        else if (!marked.isEmpty()) {
+            marked.clear();
+            updateSelection();
+        } else finish();
     }
 
     private void releasePlayer() {
@@ -272,6 +406,11 @@ public final class LibraryActivity extends ComponentActivity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        if (!marked.isEmpty()) {
+            ArrayList<String> names = new ArrayList<>();
+            for (File file : marked) names.add(file.getName());
+            state.putStringArrayList("marked", names);
+        }
         if (selected != null) {
             state.putString("selection", selected.getName());
             state.putInt("video_position", player != null ? player.getCurrentPosition() : videoPosition);
@@ -343,8 +482,14 @@ public final class LibraryActivity extends ComponentActivity {
 
         void bind(File file, int position) {
             boolean video = PrivateLibrary.isVideo(file);
-            setContentDescription((video ? "Video " : "Foto ") + (position + 1));
-            badge.setVisibility(video ? View.VISIBLE : View.GONE);
+            boolean checked = marked.contains(file);
+            setSelected(checked);
+            setContentDescription((video ? "Video " : "Foto ") + (position + 1)
+                    + (checked ? ", en selección" : ""));
+            badge.setText(checked ? "✓" : "▶");
+            badge.setBackground(CaptureUi.liquidGlass(LibraryActivity.this, checked, false));
+            badge.setVisibility(checked || video ? View.VISIBLE : View.GONE);
+            image.setAlpha(checked ? .65f : 1f);
             bound = file;
             Bitmap cached = thumbnails.get(file);
             image.setImageBitmap(cached);

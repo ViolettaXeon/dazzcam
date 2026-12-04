@@ -4,6 +4,8 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.net.Uri;
+import android.graphics.Bitmap;
+import android.graphics.RectF;
 import android.os.Environment;
 import android.provider.MediaStore;
 
@@ -45,6 +47,37 @@ final class PrivateLibrary {
         }
         Arrays.sort(files, Comparator.comparing(File::getName).reversed());
         return files;
+    }
+
+    File crop(File source, RectF bounds) throws IOException {
+        File pending = newCapture(false);
+        Bitmap photo = FilmPhoto.readUpright(source, Integer.MAX_VALUE);
+        try {
+            int width = photo.getWidth(), height = photo.getHeight();
+            int left = Math.min(width - 1, Math.round(width * bounds.left));
+            int top = Math.min(height - 1, Math.round(height * bounds.top));
+            int right = Math.max(left + 1, Math.round(width * bounds.right));
+            int bottom = Math.max(top + 1, Math.round(height * bounds.bottom));
+            Bitmap cut = Bitmap.createBitmap(photo, left, top, right - left, bottom - top);
+            try (OutputStream output = Files.newOutputStream(pending.toPath())) {
+                if (!cut.compress(Bitmap.CompressFormat.JPEG, 94, output)) {
+                    throw new IOException("Cannot encode crop");
+                }
+            } finally {
+                if (cut != photo) cut.recycle();
+            }
+            CaptureMetadata.copyPhoto(source, pending);
+            return publish(pending);
+        } finally {
+            photo.recycle();
+            Files.deleteIfExists(pending.toPath());
+        }
+    }
+
+    void delete(File file) throws IOException {
+        Files.deleteIfExists(file.toPath());
+        if (isVideo(file)) Files.deleteIfExists(CaptureMetadata.videoInfo(file).toPath());
+        else Files.deleteIfExists(liveCompanion(file).toPath());
     }
 
     static File liveCompanion(File photo) {

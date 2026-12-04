@@ -42,7 +42,7 @@ final class FilmPhoto {
         if (filter != CaptureFilter.ORIGINAL) PhotoRecipe.apply(photo, filter.recipe);
     }
 
-    private static Bitmap readUpright(File source, int maxEdge) throws IOException {
+    static Bitmap readUpright(File source, int maxEdge) throws IOException {
         String path = source.getAbsolutePath();
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
