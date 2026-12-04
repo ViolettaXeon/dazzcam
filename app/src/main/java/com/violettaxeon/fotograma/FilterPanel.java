@@ -7,6 +7,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -119,9 +120,16 @@ final class FilterPanel extends LinearLayout {
                 info.setClassName(android.widget.Button.class.getName());
             }
         });
-        View art = filter.icon.isEmpty()
-                ? new FilterCameraArt(context, filter)
-                : CaptureUi.label(context, filter.icon, 30, CaptureUi.text(context));
+        View art;
+        if (filter.icon == 0) {
+            art = new FilterCameraArt(context, filter);
+        } else {
+            var icon = new ImageView(context);
+            icon.setImageResource(filter.icon);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setPadding(0, dp(4), 0, dp(4));
+            art = icon;
+        }
         art.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(art, new LayoutParams(-1, dp(48)));
         TextView label = CaptureUi.label(context, filter.label, 12, CaptureUi.text(context));
