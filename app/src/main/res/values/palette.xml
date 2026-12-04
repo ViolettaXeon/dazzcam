@@ -1,10 +1,10 @@
 <resources>
-    <color name="ui_background">#141318</color>
-    <color name="ui_surface">#24232A</color>
-    <color name="ui_surface_raised">#302E39</color>
-    <color name="ui_text">#EFEDF4</color>
-    <color name="ui_muted">#C5C1D0</color>
-    <color name="ui_outline">#928D9E</color>
-    <color name="ui_accent">#D2C0FF</color>
-    <color name="ui_accent_container">#483E62</color>
+    <color name="ui_background">#000000</color>
+    <color name="ui_surface">#151515</color>
+    <color name="ui_surface_raised">#222222</color>
+    <color name="ui_text">#F5F5F5</color>
+    <color name="ui_muted">#C4C4C4</color>
+    <color name="ui_outline">#858585</color>
+    <color name="ui_accent">#FFFFFF</color>
+    <color name="ui_accent_container">#343434</color>
 </resources>

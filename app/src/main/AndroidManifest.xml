@@ -25,6 +25,7 @@
         <activity android:name=".CameraSettingsActivity" android:exported="false" />
         <activity
             android:name=".CameraActivity"
+            android:theme="@style/AppTheme.Starting"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

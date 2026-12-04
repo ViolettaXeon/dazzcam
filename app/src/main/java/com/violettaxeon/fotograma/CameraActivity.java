@@ -193,6 +193,7 @@ public final class CameraActivity extends ComponentActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        setTheme(R.style.AppTheme);
         super.onCreate(state);
         getOnBackPressedDispatcher().addCallback(this, controlsBack);
         getOnBackPressedDispatcher().addCallback(this, proBack);
@@ -209,28 +210,37 @@ public final class CameraActivity extends ComponentActivity {
         var preferences = getPreferences(MODE_PRIVATE);
         filter = CaptureFilter.fromName(preferences.getString("filter", null));
         if (preferences.getBoolean(WELCOME_SEEN, false)) {
-            startCameraScreen();
+            startCameraScreen(state == null);
         } else {
             var welcome = new WelcomeScreen(this, () -> {
                 preferences.edit().putBoolean(WELCOME_SEEN, true).apply();
-                startCameraScreen();
+                startCameraScreen(false);
             });
             setContentView(welcome);
-            CaptureUi.enter(welcome, 8);
+            if (state == null) StartupSplash.show(this, null, () -> {});
+            else CaptureUi.enter(welcome, 8);
         }
     }
 
-    private void startCameraScreen() {
+    private void startCameraScreen(boolean animateStart) {
         buildScreen();
-        viewfinder.post(() -> {
-            if (hasPermission(Manifest.permission.CAMERA)) {
-                openCamera();
-            } else if (!getPreferences(MODE_PRIVATE).getBoolean("camera_requested", false)) {
-                requestCamera();
-            } else {
-                showPermissionAction();
-            }
-        });
+        boolean hasCamera = hasPermission(Manifest.permission.CAMERA);
+        if (animateStart) {
+            StartupSplash.show(this, hasCamera ? viewfinder : null, () -> {
+                if (!hasCamera) prepareCamera();
+            });
+        }
+        if (hasCamera || !animateStart) viewfinder.post(this::prepareCamera);
+    }
+
+    private void prepareCamera() {
+        if (hasPermission(Manifest.permission.CAMERA)) {
+            openCamera();
+        } else if (!getPreferences(MODE_PRIVATE).getBoolean("camera_requested", false)) {
+            requestCamera();
+        } else {
+            showPermissionAction();
+        }
     }
 
     @Override

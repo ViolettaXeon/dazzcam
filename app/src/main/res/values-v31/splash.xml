@@ -1,0 +1,6 @@
+<resources>
+    <style name="AppTheme.Starting">
+        <item name="android:windowSplashScreenBackground">@color/ui_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/fotograma_icon_foreground</item>
+    </style>
+</resources>
