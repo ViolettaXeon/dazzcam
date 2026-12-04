@@ -35,3 +35,13 @@ También puedes verificar la compilación con `./gradlew :app:assembleDebug` o `
 ## Compilar y firmar
 
 En Android Studio, abre **Build → Generate Signed Bundle / APK**, selecciona `app` y la variante `release`, y usa tu almacén de claves. El ID de la app es `app.veiledlight.studio`.
+
+### Publicar actualizaciones
+
+La página **Configuración → Actualizaciones** consulta GitHub Releases. El canal predeterminado es **midnightly**, para versiones experimentales. Reserva **aftermorning** para las versiones estables.
+
+1. Aumenta `versionCode` y actualiza `versionName` en `app/build.gradle`.
+2. Publica una etiqueta `midnightly-vX.Y.Z` que coincida con `versionName`. Usa `aftermorning-vX.Y.Z` cuando corresponda publicar una versión estable.
+3. GitHub Actions firma el APK con los cuatro secretos `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`, verifica la firma y adjunta el archivo a la Release.
+
+Mantén la misma clave y un `versionCode` creciente entre ambos canales. Android impide instalar versiones anteriores encima de una más reciente.

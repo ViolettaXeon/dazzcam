@@ -106,6 +106,11 @@ public final class CameraSettingsActivity extends ComponentActivity {
         LinearLayout metadata = section(fields, "Ubicación");
         toggle(metadata, LOCATION, "Ubicación aproximada", "Guarda la posición en los metadatos de la foto.");
 
+        LinearLayout app = section(fields, "Aplicación");
+        app.addView(CaptureUi.control(this, "Actualizaciones", view ->
+                startActivity(new android.content.Intent(this, UpdatesActivity.class))),
+                new LinearLayout.LayoutParams(-1, -2));
+
         setContentView(screen);
         CaptureUi.enter(screen, 8);
     }

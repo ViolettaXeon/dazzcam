@@ -74,6 +74,8 @@ public final class CameraActivity extends ComponentActivity {
             });
 
     private PrivateLibrary library;
+    private SelfieFlash selfieFlash;
+    private boolean selfieFlashEnabled, selfieWindowActive;
     private PreviewView viewfinder;
     private TextView shutter;
     private TextView status;
@@ -246,6 +248,8 @@ public final class CameraActivity extends ComponentActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        selfieWindowActive = true;
+        updateSelfieLighting();
         if (guides != null) {
             refreshGalleryThumbnail();
             guides.resume();
@@ -291,6 +295,8 @@ public final class CameraActivity extends ComponentActivity {
         viewfinder.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         viewfinder.setScaleType(PreviewView.ScaleType.FILL_CENTER);
         frame.addView(viewfinder, new FrameLayout.LayoutParams(-1, -1));
+        selfieFlash = new SelfieFlash(getWindow());
+        frame.addView(selfieFlash, new FrameLayout.LayoutParams(-1, -1));
 
         guides = new ViewfinderGuides(this);
         configureGuides();
@@ -638,6 +644,7 @@ public final class CameraActivity extends ComponentActivity {
 
     private void updateControls() {
         updateColorPreview();
+        updateSelfieLighting();
         boolean ready = !opening && (isVideoMode() ? videoCapture != null : imageCapture != null);
         boolean canChange = canChangeModes();
         for (var entry : modeButtons.entrySet()) {
@@ -850,11 +857,11 @@ public final class CameraActivity extends ComponentActivity {
                 && !busy;
         boolean flashEnabled = (ready || videoTorchDuringRecording)
                 && (video ? flashAvailable : photoFlashAvailable());
-        boolean flashOn = video ? torchActive() : flashEnabled && photoFlash != ImageCapture.FLASH_MODE_OFF;
-        boolean auto = flashOn && !video && photoFlash == ImageCapture.FLASH_MODE_AUTO;
+        boolean flashOn = video ? torchActive() : flashEnabled && flashModeForLens() != ImageCapture.FLASH_MODE_OFF;
+        boolean auto = flashOn && !video && flashModeForLens() == ImageCapture.FLASH_MODE_AUTO;
         String flashState = auto ? "automático" : flashOn ? "activado" : "desactivado";
         setTopState(topFlash, auto ? R.drawable.glyph_flash_auto
-                : glyphResource("⚡", flashOn), (video ? "Linterna" : "Flash") + " · " + flashState, flashEnabled);
+                : glyphResource("⚡", flashOn), (video ? "Linterna" : front ? "Flash de pantalla" : "Flash") + " · " + flashState, flashEnabled);
         String liveLabel = "Live · " + liveModeLabel();
         if (liveRequested() && liveCapture == null) liveLabel += " · no disponible con este lente";
         setTopState(topLive, glyphResource("◎", liveCapture != null), liveLabel,
@@ -916,6 +923,10 @@ public final class CameraActivity extends ComponentActivity {
         if (isVideoMode()) {
             setTorch(!torchActive());
         } else if (photoFlashAvailable()) {
+            if (front) {
+                setPhotoFlash(selfieFlashEnabled ? ImageCapture.FLASH_MODE_OFF : ImageCapture.FLASH_MODE_SCREEN);
+                return;
+            }
             setPhotoFlash(switch (photoFlash) {
                 case ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO;
                 case ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON;
@@ -926,8 +937,9 @@ public final class CameraActivity extends ComponentActivity {
 
     private void setPhotoFlash(int mode) {
         if (!photoFlashAvailable()) return;
-        photoFlash = mode;
-        imageCapture.setFlashMode(mode);
+        if (front) selfieFlashEnabled = mode == ImageCapture.FLASH_MODE_SCREEN;
+        else photoFlash = mode;
+        imageCapture.setFlashMode(flashModeForLens());
         updateControls();
     }
 
@@ -1001,7 +1013,7 @@ public final class CameraActivity extends ComponentActivity {
         boolean photo = !isVideoMode();
         boolean ready = camera != null && canChange;
         boolean flash = photo ? photoFlashAvailable() : flashAvailable;
-        boolean activeFlash = photo ? flash && photoFlash != ImageCapture.FLASH_MODE_OFF : torchActive();
+        boolean activeFlash = photo ? flash && flashModeForLens() != ImageCapture.FLASH_MODE_OFF : torchActive();
         int timer = prefs.getInt("quick_timer", 0);
         boolean grid = prefs.getInt(CameraSettingsActivity.GRID, 1) != 0;
         boolean level = prefs.getBoolean(CameraSettingsActivity.LEVEL, false);
@@ -1011,7 +1023,7 @@ public final class CameraActivity extends ComponentActivity {
             case 3 -> "▣";
             default -> "4:3";
         };
-        styleShortcut(flashButton, photo && activeFlash && photoFlash == ImageCapture.FLASH_MODE_AUTO ? "flash-auto" : "⚡", photo ? "Flash" : "Linterna", photo ? "Flash" : "Linterna",
+        styleShortcut(flashButton, photo && activeFlash && flashModeForLens() == ImageCapture.FLASH_MODE_AUTO ? "flash-auto" : "⚡", photo ? "Flash" : "Linterna", photo ? "Flash" : "Linterna",
                 ready && flash, activeFlash);
         styleShortcut(depthButton, "ƒ", "Profundidad", "Desenfoque de retrato",
                 ready && captureMode == Mode.PORTRAIT, portraitBlurEnabled());
@@ -1080,8 +1092,19 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private boolean photoFlashAvailable() {
-        return imageCapture != null && flashAvailable && !nightActive && !hdrActive
-                && liveCapture == null && !hardwarePortrait;
+        return imageCapture != null && !nightActive && !hdrActive && liveCapture == null && !hardwarePortrait
+                && (front ? captureMode != Mode.PANORAMA : flashAvailable);
+    }
+
+    private int flashModeForLens() {
+        if (!front) return photoFlash;
+        return selfieFlashEnabled ? ImageCapture.FLASH_MODE_SCREEN : ImageCapture.FLASH_MODE_OFF;
+    }
+
+    private void updateSelfieLighting() {
+        if (selfieFlash != null) {
+            selfieFlash.setLighting(selfieWindowActive && front && selfieFlashEnabled && photoFlashAvailable());
+        }
     }
 
     private boolean torchActive() {
@@ -1099,6 +1122,14 @@ public final class CameraActivity extends ComponentActivity {
             return;
         }
         if (!photoFlashAvailable()) return;
+        if (front) {
+            showOptions("Flash de pantalla", List.of(
+                            new CameraOptionPanel.Option("Desactivado", "No", R.drawable.glyph_flash_off),
+                            new CameraOptionPanel.Option("Activado", "Sí", R.drawable.glyph_flash_on)),
+                    () -> selfieFlashEnabled ? 1 : 0, choice -> setPhotoFlash(choice == 1
+                            ? ImageCapture.FLASH_MODE_SCREEN : ImageCapture.FLASH_MODE_OFF));
+            return;
+        }
         int[] modes = {ImageCapture.FLASH_MODE_OFF, ImageCapture.FLASH_MODE_AUTO, ImageCapture.FLASH_MODE_ON};
         showOptions("Flash", List.of(
                         new CameraOptionPanel.Option("Desactivado", "No", R.drawable.glyph_flash_off),
@@ -1889,7 +1920,8 @@ public final class CameraActivity extends ComponentActivity {
                 return;
             }
             if (photoFlashAvailable()) {
-                capture.setFlashMode(photoFlash);
+                if (front) capture.setScreenFlash(selfieFlash);
+                capture.setFlashMode(flashModeForLens());
             }
             if (captureMode == Mode.PRO) pro.bind(camera, front && CameraHardware.isMotoG05());
             if (depth != null) depth.setExtensionStrength(portraitStrength);
@@ -2387,6 +2419,13 @@ public final class CameraActivity extends ComponentActivity {
 
     private int dp(int value) {
         return CaptureUi.dp(this, value);
+    }
+
+    @Override
+    protected void onPause() {
+        selfieWindowActive = false;
+        updateSelfieLighting();
+        super.onPause();
     }
 
     @Override
