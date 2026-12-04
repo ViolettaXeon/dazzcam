@@ -1,6 +1,6 @@
 # Fotograma
 
-Cámara Android con controles translúcidos, filtros de foto y una biblioteca privada. En el primer inicio aparece una guía de uso. Después, la app abre directamente en el visor en vertical u horizontal.
+Cámara Android con controles Material 3 Expressive, filtros de foto y una biblioteca privada. En el primer inicio aparece una guía de uso. Después, la app abre directamente en el visor en vertical u horizontal.
 
 - **Foto.** Elige un filtro de foto en **Estilos**. Se aplica al disparar. Las fotos se guardan como JPEG con hasta 2400 píxeles en el lado largo.
 - **Video.** Cambia a Video y pulsa el disparador para empezar o detener la grabación. La app graba con audio si le concedes acceso al micrófono. Si lo deniegas, guarda video silencioso.

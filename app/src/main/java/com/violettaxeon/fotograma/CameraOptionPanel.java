@@ -59,7 +59,7 @@ final class CameraOptionPanel extends LinearLayout {
         setVisibility(GONE);
         setOrientation(VERTICAL);
         setPadding(dp(12), dp(compact ? 4 : 10), dp(12), dp(compact ? 4 : 12));
-        GradientDrawable surface = CaptureUi.liquidGlass(context, false, true);
+        GradientDrawable surface = CaptureUi.materialContainer(context, false, true);
         surface.setCornerRadius(dp(24));
         setBackground(surface);
 
@@ -175,7 +175,7 @@ final class CameraOptionPanel extends LinearLayout {
             label.setAlpha(active ? 1f : 0.50f);
             label.setContentDescription(active ? format
                     : context.getString(R.string.camera_option_unavailable, format));
-            label.setBackground(CaptureUi.liquidGlass(context, active, false));
+            label.setBackground(CaptureUi.materialContainer(context, active, false));
             var item = new LayoutParams(0, dp(40), 1f);
             if (formatRow.getChildCount() > 0) item.setMarginStart(dp(6));
             formatRow.addView(label, item);
@@ -241,7 +241,7 @@ final class CameraOptionPanel extends LinearLayout {
             button.setTextSize(11);
             button.setPadding(dp(2), 0, dp(2), 0);
             button.setTextColor(index == selected ? CaptureUi.accent(context) : CaptureUi.text(context));
-            button.setBackground(CaptureUi.liquidGlass(context, index == selected, false));
+            button.setBackground(CaptureUi.materialContainer(context, index == selected, false));
             var layout = new LayoutParams(0, dp(48), 1f);
             layout.setMarginEnd(dp(4));
             scaleActions.addView(button, layout);

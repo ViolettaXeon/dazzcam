@@ -106,7 +106,7 @@ public final class LibraryActivity extends ComponentActivity {
         var back = CaptureUi.navigation(this, R.drawable.camera_back, backLabel, this::navigateBack);
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         if (title != null) {
-            header.setBackground(CaptureUi.liquidGlass(this, false, true));
+            header.setBackground(CaptureUi.materialContainer(this, false, true));
             header.setPadding(dp(6), dp(4), dp(6), dp(4));
             TextView heading = CaptureUi.label(this, title, 22, CaptureUi.text(this));
             heading.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
@@ -350,7 +350,7 @@ public final class LibraryActivity extends ComponentActivity {
 
     private void confirmDelete(List<File> files) {
         if (files.isEmpty()) return;
-        new android.app.AlertDialog.Builder(this, R.style.GlassDialogTheme)
+        new android.app.AlertDialog.Builder(this, R.style.ExpressiveDialogTheme)
                 .setTitle(files.size() == 1 ? "¿Borrar este archivo?" : "¿Borrar " + files.size() + " archivos?")
                 .setMessage("Se eliminarán de la biblioteca privada.")
                 .setNegativeButton("Cancelar", null)
@@ -570,13 +570,13 @@ public final class LibraryActivity extends ComponentActivity {
                 if (!working && bound != null) toggleMarked(bound);
                 return true;
             });
-            setBackground(CaptureUi.liquidGlass(LibraryActivity.this, false, true));
+            setBackground(CaptureUi.materialContainer(LibraryActivity.this, false, true));
             setClipToOutline(true);
             image = new ImageView(LibraryActivity.this);
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             addView(image, new FrameLayout.LayoutParams(-1, -1));
             badge = CaptureUi.label(LibraryActivity.this, "▶", 18, Color.WHITE);
-            badge.setBackground(CaptureUi.liquidGlass(LibraryActivity.this, false, false));
+            badge.setBackground(CaptureUi.materialContainer(LibraryActivity.this, false, false));
             FrameLayout.LayoutParams badgeLayout = new FrameLayout.LayoutParams(dp(32), dp(28),
                     Gravity.BOTTOM | Gravity.END);
             addView(badge, badgeLayout);
@@ -589,7 +589,7 @@ public final class LibraryActivity extends ComponentActivity {
             setContentDescription((video ? "Video " : "Foto ") + (position + 1)
                     + (checked ? ", en selección" : ""));
             badge.setText(checked ? "✓" : "▶");
-            badge.setBackground(CaptureUi.liquidGlass(LibraryActivity.this, checked, false));
+            badge.setBackground(CaptureUi.materialContainer(LibraryActivity.this, checked, false));
             badge.setVisibility(checked || video ? View.VISIBLE : View.GONE);
             image.setAlpha(checked ? .65f : 1f);
             bound = file;

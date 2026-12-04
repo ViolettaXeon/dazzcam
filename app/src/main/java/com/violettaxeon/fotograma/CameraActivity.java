@@ -119,7 +119,7 @@ public final class CameraActivity extends ComponentActivity {
     private boolean pausePending;
     private int portraitStrength = 100;
     private HorizontalScrollView modeScroll;
-    private ModeGlassTrack modeTrack;
+    private ModeSelectionTrack modeTrack;
     private Mode draggedMode;
     private Mode centeredMode;
     private LinearLayout proStrip;
@@ -133,7 +133,7 @@ public final class CameraActivity extends ComponentActivity {
                 @Override public void handleOnBackPressed() { closeProScale(); }
             };
     private TextView liveButton;
-    private CameraGlassSurface quickPanel;
+    private CameraPanelSurface quickPanel;
     private LinearLayout quickRows;
     private LinearLayout captureDock;
     private Mode quickRowsMode;
@@ -141,8 +141,8 @@ public final class CameraActivity extends ComponentActivity {
     private CameraOptionPanel optionPanel;
     private FilterPanel filterPanel;
     private VideoQualityPanel videoQualityPanel;
-    private CameraGlassSurface videoQualitySurface;
-    private CameraGlassSurface optionSurface, filterSurface, proSurface;
+    private CameraPanelSurface videoQualitySurface;
+    private CameraPanelSurface optionSurface, filterSurface, proSurface;
     private boolean optionsFromControls;
     private Camera camera;
     private Location recentLocation;
@@ -341,8 +341,8 @@ public final class CameraActivity extends ComponentActivity {
         ScrollView panelScroll = new ScrollView(this);
         panelScroll.addView(panel);
         panelScroll.setVerticalScrollBarEnabled(false);
-        panelScroll.setBackground(CaptureUi.liquidGlass(this, false, true));
-        quickPanel = new CameraGlassSurface(viewfinder, panelScroll, true);
+        panelScroll.setBackground(CaptureUi.materialContainer(this, false, true));
+        quickPanel = new CameraPanelSurface(this, panelScroll, true);
         quickPanel.dismissOnSwipe(panelScroll, this::hideQuickPanel);
         FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(landscape ? dp(360) : -1,
                 -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -390,7 +390,7 @@ public final class CameraActivity extends ComponentActivity {
                 Gravity.START | Gravity.CENTER_VERTICAL));
         moreButton = shortcutButton(R.drawable.camera_controls, "Abrir controles", this::toggleQuickPanel);
         moreButton.setPadding(dp(11), dp(11), dp(11), dp(11));
-        moreButton.setBackground(CaptureUi.liquidGlass(this, false, false));
+        moreButton.setBackground(CaptureUi.materialContainer(this, false, false));
         controls.addView(moreButton, new FrameLayout.LayoutParams(actionSize, actionSize,
                 Gravity.END | Gravity.CENTER_VERTICAL));
         shutter = CaptureUi.control(this, "", view -> capture());
@@ -407,9 +407,9 @@ public final class CameraActivity extends ComponentActivity {
         });
         modeScroll.setHorizontalScrollBarEnabled(false);
         modeScroll.setFillViewport(true);
-        modeTrack = new ModeGlassTrack(this);
+        modeTrack = new ModeSelectionTrack(this);
         modeTrack.setGravity(Gravity.CENTER);
-        modeScroll.setBackground(ModeGlassTrack.rail(this));
+        modeScroll.setBackground(ModeSelectionTrack.rail(this));
         modeTrack.setPadding(0, dp(2), 0, dp(2));
         modeScroll.setHorizontalFadingEdgeEnabled(true);
         modeScroll.setFadingEdgeLength(dp(10));
@@ -447,14 +447,10 @@ public final class CameraActivity extends ComponentActivity {
         modeDock = new LinearLayout(this);
         modeDock.setGravity(Gravity.CENTER_VERTICAL);
         modeDock.addView(gallery, new LinearLayout.LayoutParams(sideSize, sideSize));
-        var modeGlass = new CameraGlassSurface(viewfinder, modeScroll, false);
-        modeTrack.setGlass(modeGlass);
-        modeGlass.setBackground(CaptureUi.rounded(this, Color.TRANSPARENT, Color.TRANSPARENT, 22));
-        modeGlass.setVisibility(View.VISIBLE);
         LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(0, dp(44), 1);
         strip.setMarginStart(dp(8));
         strip.setMarginEnd(dp(8));
-        modeDock.addView(modeGlass, strip);
+        modeDock.addView(modeScroll, strip);
         modeDock.addView(switchLens, new LinearLayout.LayoutParams(sideSize, sideSize));
         modeDock.setPadding(0, dp(3), 0, 0);
         int modeDockWidth = screenWidth >= 368 ? dp(348) : -1;
@@ -462,7 +458,7 @@ public final class CameraActivity extends ComponentActivity {
         dockLayout.gravity = Gravity.CENTER_HORIZONTAL;
         shell.addView(modeDock, dockLayout);
         optionPanel = new CameraOptionPanel(this, this::backFromControls);
-        optionSurface = new CameraGlassSurface(viewfinder, optionPanel, false);
+        optionSurface = new CameraPanelSurface(this, optionPanel, false);
         int optionWidth = getResources().getConfiguration().screenWidthDp > 450 ? dp(430) : -1;
         var optionLayout = new LinearLayout.LayoutParams(optionWidth, -2);
         optionLayout.gravity = Gravity.CENTER_HORIZONTAL;
@@ -471,13 +467,13 @@ public final class CameraActivity extends ComponentActivity {
         videoQualityPanel = new VideoQualityPanel(this, this::backFromControls,
                 value -> setVideoOption(CameraSettingsActivity.VIDEO_HDR, value),
                 this::setVideoResolution, value -> setVideoOption(CameraSettingsActivity.VIDEO_FPS, value));
-        videoQualitySurface = new CameraGlassSurface(viewfinder, videoQualityPanel, false);
+        videoQualitySurface = new CameraPanelSurface(this, videoQualityPanel, false);
         var videoLayout = new LinearLayout.LayoutParams(optionWidth, -2);
         videoLayout.gravity = Gravity.CENTER_HORIZONTAL;
         videoLayout.topMargin = dp(4);
         shell.addView(videoQualitySurface, videoLayout);
         filterPanel = new FilterPanel(this, this::backFromControls, this::chooseFilter);
-        filterSurface = new CameraGlassSurface(viewfinder, filterPanel, false);
+        filterSurface = new CameraPanelSurface(this, filterPanel, false);
         var filterLayout = new LinearLayout.LayoutParams(
                 getResources().getConfiguration().screenWidthDp > 540 ? dp(480) : -1, -2);
         filterLayout.gravity = Gravity.CENTER_HORIZONTAL;
@@ -497,12 +493,12 @@ public final class CameraActivity extends ComponentActivity {
         proStrip.setOrientation(LinearLayout.VERTICAL);
         proStrip.setVisibility(View.GONE);
         proScale = new CameraOptionPanel(this, this::closeProScale, true);
-        proSurface = new CameraGlassSurface(viewfinder, proScale, false);
+        proSurface = new CameraPanelSurface(this, proScale, false);
         proStrip.addView(proSurface, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout row = new LinearLayout(this);
         row.setPadding(dp(2), dp(4), dp(2), 0);
-        row.setBackground(CaptureUi.liquidGlass(this, false, true));
+        row.setBackground(CaptureUi.materialContainer(this, false, true));
         for (ProControls.Control control : ProControls.Control.values()) {
             if (control.isColorAxis()) continue;
             TextView button = CaptureUi.control(this, control.mark, view -> {
@@ -701,7 +697,7 @@ public final class CameraActivity extends ComponentActivity {
         topFormat.setOnLongClickListener(view -> showFormatOnLongPress());
         topFormat.setMinWidth(dp(70));
         topFormat.setPadding(dp(8), 0, dp(8), 0);
-        topFormat.setBackground(CaptureUi.liquidGlass(this, false, true));
+        topFormat.setBackground(CaptureUi.materialContainer(this, false, true));
         var formatLayout = new LinearLayout.LayoutParams(dp(70), dp(48));
         formatLayout.setMarginEnd(dp(6));
         bar.addView(topFormat, formatLayout);
@@ -710,7 +706,7 @@ public final class CameraActivity extends ComponentActivity {
         LinearLayout shortcuts = new LinearLayout(this);
         shortcuts.setGravity(Gravity.CENTER_VERTICAL);
         shortcuts.setPadding(dp(3), 0, dp(3), 0);
-        shortcuts.setBackground(CaptureUi.liquidGlass(this, false, true));
+        shortcuts.setBackground(CaptureUi.materialContainer(this, false, true));
         shortcuts.setOnClickListener(view -> toggleTopBar());
         int screenWidth = getResources().getConfiguration().screenWidthDp;
         int tile = Math.min(46, Math.max(30, (screenWidth - 104) / 6));
@@ -1042,9 +1038,9 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private android.graphics.drawable.GradientDrawable dockButtonBackground() {
-        var glass = CaptureUi.liquidGlass(this, false, false);
-        glass.setCornerRadius(dp(30));
-        return glass;
+        var shape = CaptureUi.materialContainer(this, false, false);
+        shape.setCornerRadius(dp(30));
+        return shape;
     }
 
     private void refreshGalleryThumbnail() {

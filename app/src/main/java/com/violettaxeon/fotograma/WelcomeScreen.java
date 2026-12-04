@@ -64,7 +64,7 @@ final class WelcomeScreen extends LinearLayout {
         LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(VERTICAL);
         card.setPadding(dp(15), dp(12), dp(15), dp(12));
-        card.setBackground(CaptureUi.liquidGlass(getContext(), false, true));
+        card.setBackground(CaptureUi.materialContainer(getContext(), false, true));
 
         card.addView(text(title, 17, CaptureUi.accent(getContext()), true), new LayoutParams(-1, -2));
         TextView body = text(description, 15, CaptureUi.text(getContext()), false);

@@ -1,46 +1,24 @@
 package com.violettaxeon.fotograma;
 
-import android.graphics.Color;
-import android.os.Build;
+import android.content.Context;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 
-import androidx.camera.view.PreviewView;
-
-final class CameraGlassSurface extends FrameLayout {
-    private final View backdrop;
+final class CameraPanelSurface extends FrameLayout {
     private View scrollContent;
     private Runnable dismiss;
     private float downX, downY;
     private boolean swipeEligible;
 
-    CameraGlassSurface(PreviewView preview, View content, boolean overPreview) {
-        super(preview.getContext());
+    CameraPanelSurface(Context context, View content, boolean overPreview) {
+        super(context);
         setVisibility(GONE);
-        setBackground(CaptureUi.rounded(getContext(),
-                overPreview && Build.VERSION.SDK_INT < 33 ? CaptureUi.surface(getContext()) : Color.TRANSPARENT,
-                Color.TRANSPARENT, 25));
+        setBackground(CaptureUi.materialContainer(context, false, true));
         setClipToOutline(true);
-        if (Build.VERSION.SDK_INT >= 33) {
-            backdrop = new LiquidGlassBackdrop(getContext(), preview, overPreview);
-            // Measure the backdrop after the content so it cannot increase the panel height.
-            addView(backdrop, new LayoutParams(0, 0));
-        } else {
-            backdrop = null;
-        }
         addView(content, new LayoutParams(-1, overPreview ? -1 : -2));
-    }
-
-    @Override
-    protected void onMeasure(int widthSpec, int heightSpec) {
-        super.onMeasure(widthSpec, heightSpec);
-        if (backdrop != null) {
-            backdrop.measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
-        }
     }
 
     void reveal() {
@@ -119,11 +97,5 @@ final class CameraGlassSurface extends FrameLayout {
         setVisibility(GONE);
         setTranslationY(0);
         setAlpha(1f);
-    }
-
-    void setLens(float left, float top, float width, float height) {
-        if (Build.VERSION.SDK_INT >= 33 && backdrop instanceof LiquidGlassBackdrop glass) {
-            glass.setLens(left, top, width, height);
-        }
     }
 }

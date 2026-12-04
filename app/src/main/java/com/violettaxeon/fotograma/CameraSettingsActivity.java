@@ -179,7 +179,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(CaptureUi.liquidGlass(this, false, true));
+        card.setBackground(CaptureUi.materialContainer(this, false, true));
         card.setClipToOutline(true);
         parent.addView(card, new LinearLayout.LayoutParams(-1, -2));
         return card;
@@ -226,7 +226,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
         update.run();
         row.setFocusable(true);
         CaptureUi.pressMotion(row);
-        row.setOnClickListener(view -> CaptureUi.showGlassDialog(new AlertDialog.Builder(this, R.style.GlassDialogTheme)
+        row.setOnClickListener(view -> CaptureUi.showMaterialDialog(new AlertDialog.Builder(this, R.style.ExpressiveDialogTheme)
                 .setSingleChoiceItems(options, (int) row.getTag(), (dialog, index) -> {
                     row.setTag(index);
                     change.accept(index);

@@ -1,8 +1,21 @@
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+    <style name="AppTheme" parent="Theme.Material3Expressive.Dark.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">@color/ui_background</item>
         <item name="android:colorAccent">@color/ui_accent</item>
+        <item name="colorPrimary">@color/ui_accent</item>
+        <item name="colorOnPrimary">@color/ui_background</item>
+        <item name="colorSurface">@color/ui_surface</item>
+        <item name="colorOnSurface">@color/ui_text</item>
+        <item name="colorOnSurfaceVariant">@color/ui_muted</item>
+        <item name="colorOutline">@color/ui_outline</item>
+        <item name="colorPrimaryContainer">@color/ui_accent_container</item>
+        <item name="colorOnPrimaryContainer">@color/ui_text</item>
+        <item name="colorSecondaryContainer">@color/ui_accent_container</item>
+        <item name="colorOnSecondaryContainer">@color/ui_text</item>
+        <item name="colorSurfaceContainer">@color/ui_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/ui_surface_raised</item>
+        <item name="colorSurfaceContainerHighest">@color/ui_surface_raised</item>
         <item name="android:colorBackground">@color/ui_background</item>
         <item name="android:statusBarColor">@color/ui_background</item>
         <item name="android:navigationBarColor">@color/ui_background</item>
@@ -10,12 +23,14 @@
         <item name="android:windowLightNavigationBar">false</item>
     </style>
     <style name="AppTheme.Starting" />
-    <style name="GlassDialogTheme" parent="android:style/Theme.Material.Dialog.Alert">
+    <style name="ExpressiveDialogTheme" parent="Theme.Material3Expressive.Dark.Dialog.Alert">
         <item name="android:colorAccent">@color/ui_accent</item>
-        <item name="android:windowIsTranslucent">true</item>
+        <item name="colorSurface">@color/ui_surface</item>
+        <item name="colorOnSurface">@color/ui_text</item>
+        <item name="colorPrimary">@color/ui_accent</item>
     </style>
-    <style name="GlassDialogMotion">
-        <item name="android:windowEnterAnimation">@anim/glass_enter</item>
-        <item name="android:windowExitAnimation">@anim/glass_exit</item>
+    <style name="ExpressiveDialogMotion">
+        <item name="android:windowEnterAnimation">@anim/panel_enter</item>
+        <item name="android:windowExitAnimation">@anim/panel_exit</item>
     </style>
 </resources>

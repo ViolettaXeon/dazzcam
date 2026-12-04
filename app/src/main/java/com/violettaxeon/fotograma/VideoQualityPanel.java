@@ -42,7 +42,7 @@ final class VideoQualityPanel extends LinearLayout {
         super(context);
         setOrientation(VERTICAL);
         setPadding(dp(10), dp(5), dp(10), dp(8));
-        setBackground(CaptureUi.liquidGlass(context, false, true));
+        setBackground(CaptureUi.materialContainer(context, false, true));
 
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -130,7 +130,7 @@ final class VideoQualityPanel extends LinearLayout {
         button.setEnabled(enabled && supported);
         button.setAlpha(enabled && supported ? 1f : 0.45f);
         button.setImageResource(selected ? choice.glyph().selected() : choice.glyph().normal());
-        button.setBackground(CaptureUi.liquidGlass(context, selected, false));
+        button.setBackground(CaptureUi.materialContainer(context, selected, false));
         ViewCompat.setStateDescription(button, supported ? null : "No disponible");
     }
 

@@ -28,7 +28,7 @@ final class FilterPanel extends LinearLayout {
         setVisibility(GONE);
         setOrientation(VERTICAL);
         setPadding(dp(10), dp(5), dp(10), dp(8));
-        setBackground(CaptureUi.liquidGlass(context, false, true));
+        setBackground(CaptureUi.materialContainer(context, false, true));
 
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);

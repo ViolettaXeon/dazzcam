@@ -71,18 +71,9 @@ final class CaptureUi {
         return label;
     }
 
-    static GradientDrawable liquidGlass(Context context, boolean active, boolean panel) {
-        int highlight = active ? accent(context) : muted(context);
-        int[] colors = panel ? new int[]{withAlpha(raised(context), 0xd0),
-                withAlpha(surface(context), 0xa8), withAlpha(base(context), 0xc0),
-                withAlpha(raised(context), 0xca)}
-                : new int[]{withAlpha(highlight, 0x56),
-                withAlpha(active ? selected(context) : surface(context), 0xd8),
-                withAlpha(base(context), 0xc5), withAlpha(raised(context), 0xd2)};
-        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
-        glass.setCornerRadius(dp(context, panel ? 25 : 22));
-        glass.setStroke(dp(context, 1), withAlpha(highlight, active ? 0xff : 0x9b));
-        return glass;
+    static GradientDrawable materialContainer(Context context, boolean active, boolean panel) {
+        int fill = active ? selected(context) : panel ? surface(context) : raised(context);
+        return rounded(context, fill, Color.TRANSPARENT, panel ? 28 : active ? 14 : 24);
     }
 
     static ImageButton navigation(Context context, int glyph, CharSequence label, Runnable action) {
@@ -92,14 +83,14 @@ final class CaptureUi {
         button.setScaleType(ImageButton.ScaleType.CENTER);
         button.setPadding(0, 0, 0, 0);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(withAlpha(accent(context), 0x38)),
-                liquidGlass(context, false, false), null));
+                materialContainer(context, false, false), null));
         button.setOnClickListener(view -> action.run());
         pressMotion(button);
         return button;
     }
 
     static void pressMotion(View view) {
-        view.setStateListAnimator(AnimatorInflater.loadStateListAnimator(view.getContext(), R.animator.glass_press));
+        view.setStateListAnimator(AnimatorInflater.loadStateListAnimator(view.getContext(), R.animator.control_press));
     }
 
     static void enter(View view, int offset) {
@@ -113,7 +104,7 @@ final class CaptureUi {
                 .setInterpolator(new DecelerateInterpolator()).start();
     }
 
-    static void showGlassDialog(AlertDialog.Builder builder, CharSequence title) {
+    static void showMaterialDialog(AlertDialog.Builder builder, CharSequence title) {
         Context context = builder.getContext();
         AlertDialog dialog = builder.create();
         LinearLayout header = new LinearLayout(context);
@@ -130,8 +121,8 @@ final class CaptureUi {
         dialog.setCustomTitle(header);
         Window window = dialog.getWindow();
         if (window != null) {
-            window.setBackgroundDrawable(new InsetDrawable(liquidGlass(context, false, true), dp(context, 14)));
-            window.setWindowAnimations(R.style.GlassDialogMotion);
+            window.setBackgroundDrawable(new InsetDrawable(materialContainer(context, false, true), dp(context, 14)));
+            window.setWindowAnimations(R.style.ExpressiveDialogMotion);
             if (Build.VERSION.SDK_INT >= 31) window.setBackgroundBlurRadius(dp(context, 22));
         }
         dialog.show();
@@ -143,7 +134,7 @@ final class CaptureUi {
         button.setMinHeight(dp(context, 48));
         button.setPadding(dp(context, 13), 0, dp(context, 13), 0);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(withAlpha(accent(context), 0x38)),
-                liquidGlass(context, false, false), null));
+                materialContainer(context, false, false), null));
         button.setOnClickListener(action);
         button.setFocusable(true);
         pressMotion(button);
