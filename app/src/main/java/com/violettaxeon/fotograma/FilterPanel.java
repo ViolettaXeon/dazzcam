@@ -119,7 +119,9 @@ final class FilterPanel extends LinearLayout {
                 info.setClassName(android.widget.Button.class.getName());
             }
         });
-        var art = new FilterCameraArt(context, filter);
+        View art = filter.icon.isEmpty()
+                ? new FilterCameraArt(context, filter)
+                : CaptureUi.label(context, filter.icon, 30, CaptureUi.text(context));
         art.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(art, new LayoutParams(-1, dp(48)));
         TextView label = CaptureUi.label(context, filter.label, 12, CaptureUi.text(context));
