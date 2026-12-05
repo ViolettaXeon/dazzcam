@@ -498,7 +498,17 @@ public final class LibraryActivity extends ComponentActivity {
                 BitmapFactory.decodeFile(file.getAbsolutePath(), options);
                 width = options.outWidth;
                 height = options.outHeight;
-                rotation = new ExifInterface(file).getRotationDegrees();
+                rotation = 0;
+                try {
+                    var exif = new ExifInterface(file);
+                    rotation = exif.getRotationDegrees();
+                    if (width <= 0 || height <= 0) {
+                        width = exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0);
+                        height = exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0);
+                    }
+                } catch (IOException error) {
+                    Log.w(TAG, "Capture orientation unavailable", error);
+                }
             }
             if (width > 0 && height > 0) {
                 return rotation % 180 == 0 ? width / (float) height : height / (float) width;
@@ -515,7 +525,7 @@ public final class LibraryActivity extends ComponentActivity {
     private final class CaptureAdapter extends BaseAdapter {
         private final List<MosaicRow> rows = new ArrayList<>();
         private List<Capture> captures = List.of();
-        private final int gap = dp(4);
+        private final int gap = dp(2);
         private int width;
 
         void setWidth(int width) {
@@ -532,7 +542,7 @@ public final class LibraryActivity extends ComponentActivity {
         private void reflow() {
             if (width <= 0) return;
             rows.clear();
-            float target = Math.min(dp(176), width * .43f);
+            float target = Math.min(dp(230), width * .50f);
             int from = 0;
             while (from < captures.size()) {
                 int to = from + 1;
@@ -613,7 +623,7 @@ public final class LibraryActivity extends ComponentActivity {
             setBackground(CaptureUi.materialContainer(LibraryActivity.this, false, true));
             setClipToOutline(true);
             image = new ImageView(LibraryActivity.this);
-            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             addView(image, new FrameLayout.LayoutParams(-1, -1));
             badge = CaptureUi.label(LibraryActivity.this, "▶", 18, Color.WHITE);
             badge.setBackground(CaptureUi.materialContainer(LibraryActivity.this, false, false));

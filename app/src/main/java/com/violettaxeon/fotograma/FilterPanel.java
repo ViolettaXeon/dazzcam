@@ -83,7 +83,6 @@ final class FilterPanel extends LinearLayout {
     }
 
     private final class HeaderGesture extends LinearLayout {
-        private final View grip;
         private final int slop;
         private float downX, downY;
         private boolean dragging;
@@ -97,7 +96,7 @@ final class FilterPanel extends LinearLayout {
             setOnClickListener(view -> resize.run());
 
             var gripArea = new android.widget.FrameLayout(context);
-            grip = new View(context);
+            View grip = new View(context);
             grip.setBackground(CaptureUi.rounded(context, CaptureUi.muted(context), Color.TRANSPARENT, 4));
             gripArea.addView(grip, new android.widget.FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER));
             addView(gripArea, new LayoutParams(-1, dp(30)));
@@ -126,24 +125,27 @@ final class FilterPanel extends LinearLayout {
 
         @Override public boolean onTouchEvent(android.view.MotionEvent event) {
             float dy = event.getRawY() - downY;
+            View movingPanel = expanded ? FilterPanel.this : (View) FilterPanel.this.getParent();
             switch (event.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_MOVE -> {
                     dragging |= isDrag(event);
                     if (dragging) {
                         float direction = expanded ? 1f : -1f;
-                        grip.animate().cancel();
-                        grip.setTranslationY(direction * Math.min(dp(10), Math.max(0f, direction * dy) / 4f));
+                        movingPanel.animate().cancel();
+                        movingPanel.setTranslationY(direction
+                                * Math.min(dp(30), Math.max(0f, direction * dy) * .45f));
                     }
                 }
                 case android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                     getParent().requestDisallowInterceptTouchEvent(false);
-                    grip.animate().translationY(0f).setDuration(130).start();
-                    if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
-                        boolean tap = !dragging && Math.abs(dy) <= slop
-                                && Math.abs(event.getRawX() - downX) <= slop;
-                        if (tap || dragging && (expanded ? dy : -dy) >= dp(28)) performClick();
-                    }
+                    boolean tap = !dragging && Math.abs(dy) <= slop
+                            && Math.abs(event.getRawX() - downX) <= slop;
+                    boolean resize = event.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                            && (tap || dragging && (expanded ? dy : -dy) >= dp(28));
                     dragging = false;
+                    if (resize) performClick();
+                    else movingPanel.animate().translationY(0f).setDuration(180)
+                            .setInterpolator(CameraPanelSurface.revealInterpolator()).start();
                 }
                 default -> { }
             }
@@ -158,6 +160,19 @@ final class FilterPanel extends LinearLayout {
 
     ScrollView scrollContent() {
         return scroll;
+    }
+
+    void setExpansionProgress(float progress) {
+        search.setAlpha(progress);
+        scroll.setTranslationY(-search.getHeight() * (1f - progress));
+    }
+
+    void resetMotion() {
+        animate().cancel();
+        setTranslationX(0f);
+        setTranslationY(0f);
+        setClipBounds(null);
+        setExpansionProgress(1f);
     }
 
     void setExpanded(boolean expanded) {

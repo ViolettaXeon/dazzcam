@@ -33,6 +33,10 @@ final class CameraPanelSurface extends FrameLayout {
         this.dismiss = dismiss;
     }
 
+    static android.view.animation.Interpolator revealInterpolator() {
+        return new android.view.animation.PathInterpolator(.18f, .7f, .25f, 1f);
+    }
+
     void revealFromBottom() {
         animate().cancel();
         setVisibility(VISIBLE);
@@ -42,7 +46,7 @@ final class CameraPanelSurface extends FrameLayout {
         setAlpha(0f);
         setTranslationY(CaptureUi.dp(getContext(), 48));
         animate().alpha(1f).translationY(0).setDuration(OPEN_DURATION_MS)
-                .setInterpolator(new DecelerateInterpolator()).start();
+                .setInterpolator(revealInterpolator()).start();
     }
 
     void slideAway() {

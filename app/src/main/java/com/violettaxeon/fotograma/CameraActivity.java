@@ -148,6 +148,9 @@ public final class CameraActivity extends ComponentActivity {
     private android.app.Dialog expandedFilters;
     private android.animation.ValueAnimator filterExpansion;
     private FrameLayout.LayoutParams compactFilterLayout;
+    private boolean collapsingFilters;
+    private android.view.OrientationEventListener photoOrientationListener;
+    private int photoRotation = android.view.OrientationEventListener.ORIENTATION_UNKNOWN;
     private boolean optionsFromControls;
     private Camera camera;
     private Location recentLocation;
@@ -255,6 +258,21 @@ public final class CameraActivity extends ComponentActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (photoOrientationListener == null) {
+            photoOrientationListener = new android.view.OrientationEventListener(this) {
+                @Override public void onOrientationChanged(int orientation) {
+                    if (orientation == ORIENTATION_UNKNOWN) return;
+                    int nearest = (4 - (orientation + 45) / 90 % 4) % 4;
+                    if (photoRotation != ORIENTATION_UNKNOWN) {
+                        int previousAngle = (4 - photoRotation) % 4 * 90;
+                        int delta = Math.abs(orientation - previousAngle);
+                        if (Math.min(delta, 360 - delta) < 55) return;
+                    }
+                    photoRotation = nearest;
+                }
+            };
+        }
+        photoOrientationListener.enable();
         selfieWindowActive = true;
         updateSelfieLighting();
         if (guides != null) {
@@ -1699,13 +1717,13 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void backFromFilters() {
-        if (expandedFilters != null) expandedFilters.dismiss();
+        if (expandedFilters != null) collapseFilters();
         else backFromControls();
     }
 
     private void toggleFilterExpansion() {
         if (expandedFilters != null) {
-            expandedFilters.dismiss();
+            collapseFilters();
             return;
         }
         int[] compactLocation = new int[2];
@@ -1713,14 +1731,26 @@ public final class CameraActivity extends ComponentActivity {
         int compactWidth = filterPanel.getWidth();
         int compactHeight = filterPanel.getHeight();
         compactFilterLayout = (FrameLayout.LayoutParams) filterPanel.getLayoutParams();
+        var surfaceLayout = filterSurface.getLayoutParams();
+        int originalHeight = surfaceLayout.height;
+        surfaceLayout.height = compactHeight;
+        filterSurface.setLayoutParams(surfaceLayout);
+        filterSurface.animate().cancel();
+        filterSurface.setTranslationY(0f);
+        filterSurface.setAlpha(0f);
         filterSurface.removeView(filterPanel);
+        filterPanel.resetMotion();
         var full = new FrameLayout(this);
         CaptureUi.fitSystemBars(full, 8);
         filterPanel.setExpanded(true);
         full.addView(filterPanel, new FrameLayout.LayoutParams(-1, -1));
         full.setFocusableInTouchMode(true);
         full.requestFocus();
-        var dialog = new android.app.Dialog(this, R.style.AppTheme);
+        var dialog = new android.app.Dialog(this, R.style.AppTheme) {
+            @Override public void onBackPressed() {
+                collapseFilters();
+            }
+        };
         expandedFilters = dialog;
         dialog.setContentView(full);
         dialog.setOnDismissListener(ignored -> {
@@ -1728,12 +1758,14 @@ public final class CameraActivity extends ComponentActivity {
                 filterExpansion.cancel();
                 filterExpansion = null;
             }
-            filterPanel.setTranslationX(0f);
-            filterPanel.setTranslationY(0f);
-            filterPanel.setClipBounds(null);
+            collapsingFilters = false;
+            filterPanel.resetMotion();
             full.removeView(filterPanel);
             filterPanel.setExpanded(false);
             filterSurface.addView(filterPanel, compactFilterLayout);
+            surfaceLayout.height = originalHeight;
+            filterSurface.setLayoutParams(surfaceLayout);
+            filterSurface.setAlpha(1f);
             if (filterSurface.getParent() instanceof View parent) filterPanel.fitHeight(parent.getHeight());
             expandedFilters = null;
         });
@@ -1750,30 +1782,65 @@ public final class CameraActivity extends ComponentActivity {
         }
         if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
             androidx.core.view.OneShotPreDrawListener.add(full, () -> {
-                if (expandedFilters == dialog) animateFilterExpansion(compactLocation, compactWidth, compactHeight);
+                if (expandedFilters == dialog) animateFilterSize(compactLocation, compactWidth, compactHeight, false);
             });
         }
     }
 
-    private void animateFilterExpansion(int[] from, int width, int height) {
-        int[] target = new int[2];
-        filterPanel.getLocationOnScreen(target);
-        int targetWidth = filterPanel.getWidth();
-        int targetHeight = filterPanel.getHeight();
+    private void collapseFilters() {
+        if (collapsingFilters) return;
+        var dialog = expandedFilters;
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            dialog.dismiss();
+            return;
+        }
+        collapsingFilters = true;
+        var focus = dialog.getCurrentFocus();
+        if (focus != null) {
+            var keyboard = getSystemService(android.view.inputmethod.InputMethodManager.class);
+            keyboard.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+            focus.clearFocus();
+        }
+        int[] compactLocation = new int[2];
+        filterSurface.getLocationOnScreen(compactLocation);
+        animateFilterSize(compactLocation, filterSurface.getWidth(), filterSurface.getHeight(), true);
+    }
+
+    private void animateFilterSize(int[] compact, int width, int height, boolean collapse) {
+        if (filterExpansion != null) filterExpansion.cancel();
+        int[] position = new int[2];
+        filterPanel.getLocationOnScreen(position);
+        float offsetX = filterPanel.getTranslationX();
+        float offsetY = filterPanel.getTranslationY();
+        float fullX = position[0] - offsetX;
+        float fullY = position[1] - offsetY;
+        int fullWidth = filterPanel.getWidth();
+        int fullHeight = filterPanel.getHeight();
         var clip = new android.graphics.Rect();
+        var currentClip = filterPanel.getClipBounds();
+        float startOpen = collapse && currentClip != null && fullHeight > height
+                ? (currentClip.height() - height) / (float) (fullHeight - height)
+                : collapse ? 1f : 0f;
+        float startX = collapse ? offsetX : compact[0] - fullX;
+        float startY = collapse ? offsetY : compact[1] - fullY;
+        float endX = collapse ? compact[0] - fullX : 0f;
+        float endY = collapse ? compact[1] - fullY : 0f;
+        filterPanel.animate().cancel();
         filterExpansion = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        filterExpansion.setDuration(CameraPanelSurface.OPEN_DURATION_MS);
-        filterExpansion.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        filterExpansion.setDuration(collapse ? 280 : 360);
+        filterExpansion.setInterpolator(CameraPanelSurface.revealInterpolator());
         filterExpansion.addUpdateListener(animator -> {
-            float progress = (float) animator.getAnimatedValue();
-            filterPanel.setTranslationX((from[0] - target[0]) * (1f - progress));
-            filterPanel.setTranslationY((from[1] - target[1]) * (1f - progress));
-            if (progress >= 1f) {
-                filterPanel.setClipBounds(null);
-            } else {
-                clip.set(0, 0, Math.round(width + (targetWidth - width) * progress),
-                        Math.round(height + (targetHeight - height) * progress));
-                filterPanel.setClipBounds(clip);
+            float fraction = (float) animator.getAnimatedValue();
+            float open = startOpen + ((collapse ? 0f : 1f) - startOpen) * fraction;
+            filterPanel.setTranslationX(startX + (endX - startX) * fraction);
+            filterPanel.setTranslationY(startY + (endY - startY) * fraction);
+            clip.set(0, 0, Math.round(width + (fullWidth - width) * open),
+                    Math.round(height + (fullHeight - height) * open));
+            filterPanel.setClipBounds(clip);
+            filterPanel.setExpansionProgress(open);
+            if (fraction >= 1f) {
+                if (collapse) expandedFilters.dismiss();
+                else filterPanel.resetMotion();
             }
         });
         filterExpansion.start();
@@ -2300,6 +2367,9 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void takePhoto(LiveShot shot) {
+        if (captureMode != Mode.PANORAMA && photoRotation >= 0) {
+            imageCapture.setTargetRotation(photoRotation);
+        }
         if (activePhotoFormat == PhotoFormat.RAW) {
             takeRaw();
             return;
@@ -2621,6 +2691,7 @@ public final class CameraActivity extends ComponentActivity {
 
     @Override
     protected void onPause() {
+        photoOrientationListener.disable();
         selfieWindowActive = false;
         updateSelfieLighting();
         super.onPause();
