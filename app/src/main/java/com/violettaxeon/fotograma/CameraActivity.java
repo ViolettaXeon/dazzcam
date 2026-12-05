@@ -487,12 +487,12 @@ public final class CameraActivity extends ComponentActivity {
         shell.addView(videoQualitySurface, videoLayout);
         filterPanel = new FilterPanel(this, this::backFromFilters, this::toggleFilterExpansion, this::chooseFilter);
         filterSurface = new CameraPanelSurface(this, filterPanel, false);
-        var filterLayout = new LinearLayout.LayoutParams(
-                getResources().getConfiguration().screenWidthDp > 540 ? dp(480) : -1, -2);
-        filterLayout.gravity = Gravity.CENTER_HORIZONTAL;
-        filterLayout.topMargin = dp(4);
-        shell.addView(filterSurface, filterLayout);
-        shell.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+        filterSurface.dismissOnSwipe(filterPanel.scrollContent(), this::backFromFilters);
+        var filterLayout = new FrameLayout.LayoutParams(landscape ? dp(360) : -1,
+                -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        filterLayout.setMargins(dp(8), dp(8), dp(8), dp(8));
+        frame.addView(filterSurface, filterLayout);
+        frame.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (b - t != oldB - oldT) filterPanel.fitHeight(b - t);
         });
         setContentView(shell);
@@ -1781,6 +1781,8 @@ public final class CameraActivity extends ComponentActivity {
 
     private void showFilters() {
         openOptionPanel();
+        modeDock.setVisibility(View.VISIBLE);
+        captureDock.setVisibility(View.GONE);
         filterPanel.show(filter);
         filterSurface.revealFromBottom();
     }
