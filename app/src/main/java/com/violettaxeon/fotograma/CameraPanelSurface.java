@@ -8,6 +8,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 
 final class CameraPanelSurface extends FrameLayout {
+    static final long OPEN_DURATION_MS = 230;
     private View scrollContent;
     private Runnable dismiss;
     private float downX, downY;
@@ -40,20 +41,27 @@ final class CameraPanelSurface extends FrameLayout {
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
         setAlpha(0f);
         setTranslationY(CaptureUi.dp(getContext(), 48));
-        animate().alpha(1f).translationY(0).setDuration(230)
+        animate().alpha(1f).translationY(0).setDuration(OPEN_DURATION_MS)
                 .setInterpolator(new DecelerateInterpolator()).start();
     }
 
     void slideAway() {
-        if (getVisibility() != VISIBLE) return;
-        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        slideAway(() -> {});
+    }
+
+    void slideAway(Runnable onHidden) {
+        if (getVisibility() != VISIBLE || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
             conceal();
+            onHidden.run();
             return;
         }
         animate().cancel();
         animate().alpha(0f).translationY(Math.max(getTranslationY(), CaptureUi.dp(getContext(), 48)))
                 .setDuration(170).setInterpolator(new DecelerateInterpolator())
-                .withEndAction(this::conceal).start();
+                .withEndAction(() -> {
+                    conceal();
+                    onHidden.run();
+                }).start();
     }
 
     @Override

@@ -1601,8 +1601,13 @@ public final class CameraActivity extends ComponentActivity {
         captureDock.setVisibility(View.VISIBLE);
         optionPanel.setVisibility(View.GONE);
         optionSurface.conceal();
-        filterPanel.setVisibility(View.GONE);
-        filterSurface.conceal();
+        if (expandedFilters != null) {
+            expandedFilters.dismiss();
+            filterPanel.setVisibility(View.GONE);
+            filterSurface.conceal();
+        } else {
+            filterSurface.slideAway(() -> filterPanel.setVisibility(View.GONE));
+        }
         videoQualitySurface.conceal();
         modeDock.setVisibility(View.VISIBLE);
         optionsFromControls = false;
@@ -1757,8 +1762,8 @@ public final class CameraActivity extends ComponentActivity {
         int targetHeight = filterPanel.getHeight();
         var clip = new android.graphics.Rect();
         filterExpansion = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        filterExpansion.setDuration(310);
-        filterExpansion.setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f));
+        filterExpansion.setDuration(CameraPanelSurface.OPEN_DURATION_MS);
+        filterExpansion.setInterpolator(new android.view.animation.DecelerateInterpolator());
         filterExpansion.addUpdateListener(animator -> {
             float progress = (float) animator.getAnimatedValue();
             filterPanel.setTranslationX((from[0] - target[0]) * (1f - progress));
@@ -1777,7 +1782,7 @@ public final class CameraActivity extends ComponentActivity {
     private void showFilters() {
         openOptionPanel();
         filterPanel.show(filter);
-        filterSurface.reveal();
+        filterSurface.revealFromBottom();
     }
 
     private void chooseFilter(CaptureFilter choice) {

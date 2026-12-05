@@ -21,7 +21,6 @@ import java.util.function.Consumer;
 
 final class FilterPanel extends LinearLayout {
     private final ScrollView scroll;
-    private final TextView expand;
     private final View handle;
     private final android.widget.EditText search;
     private final LinearLayout content;
@@ -55,8 +54,6 @@ final class FilterPanel extends LinearLayout {
         var titleLayout = new LayoutParams(0, -2, 1f);
         titleLayout.setMarginStart(dp(10));
         header.addView(title, titleLayout);
-        expand = CaptureUi.control(context, "Ampliar", view -> resize.run());
-        header.addView(expand);
         addView(header, new LayoutParams(-1, -2));
 
         search = new android.widget.EditText(context);
@@ -129,7 +126,6 @@ final class FilterPanel extends LinearLayout {
 
     void setExpanded(boolean expanded) {
         this.expanded = expanded;
-        expand.setText(expanded ? "Reducir" : "Ampliar");
         handle.setContentDescription(expanded ? "Reducir filtros" : "Ampliar filtros");
         search.setVisibility(expanded ? VISIBLE : GONE);
         if (!expanded) search.setText("");
