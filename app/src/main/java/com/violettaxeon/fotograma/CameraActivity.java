@@ -146,6 +146,7 @@ public final class CameraActivity extends ComponentActivity {
     private CameraPanelSurface videoQualitySurface;
     private CameraPanelSurface optionSurface, filterSurface, proSurface;
     private android.app.Dialog expandedFilters;
+    private android.animation.ValueAnimator filterExpansion;
     private FrameLayout.LayoutParams compactFilterLayout;
     private boolean optionsFromControls;
     private Camera camera;
@@ -1702,17 +1703,29 @@ public final class CameraActivity extends ComponentActivity {
             expandedFilters.dismiss();
             return;
         }
+        int[] compactLocation = new int[2];
+        filterPanel.getLocationOnScreen(compactLocation);
+        int compactWidth = filterPanel.getWidth();
+        int compactHeight = filterPanel.getHeight();
         compactFilterLayout = (FrameLayout.LayoutParams) filterPanel.getLayoutParams();
         filterSurface.removeView(filterPanel);
         var full = new FrameLayout(this);
-        full.setBackgroundColor(CaptureUi.base(this));
         CaptureUi.fitSystemBars(full, 8);
         filterPanel.setExpanded(true);
         full.addView(filterPanel, new FrameLayout.LayoutParams(-1, -1));
+        full.setFocusableInTouchMode(true);
+        full.requestFocus();
         var dialog = new android.app.Dialog(this, R.style.AppTheme);
         expandedFilters = dialog;
         dialog.setContentView(full);
         dialog.setOnDismissListener(ignored -> {
+            if (filterExpansion != null) {
+                filterExpansion.cancel();
+                filterExpansion = null;
+            }
+            filterPanel.setTranslationX(0f);
+            filterPanel.setTranslationY(0f);
+            filterPanel.setClipBounds(null);
             full.removeView(filterPanel);
             filterPanel.setExpanded(false);
             filterSurface.addView(filterPanel, compactFilterLayout);
@@ -1724,7 +1737,41 @@ public final class CameraActivity extends ComponentActivity {
         if (window != null) {
             WindowCompat.setDecorFitsSystemWindows(window, false);
             window.setLayout(-1, -1);
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setWindowAnimations(0);
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            androidx.core.view.OneShotPreDrawListener.add(full, () -> {
+                if (expandedFilters == dialog) animateFilterExpansion(compactLocation, compactWidth, compactHeight);
+            });
+        }
+    }
+
+    private void animateFilterExpansion(int[] from, int width, int height) {
+        int[] target = new int[2];
+        filterPanel.getLocationOnScreen(target);
+        int targetWidth = filterPanel.getWidth();
+        int targetHeight = filterPanel.getHeight();
+        var clip = new android.graphics.Rect();
+        filterExpansion = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        filterExpansion.setDuration(310);
+        filterExpansion.setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f));
+        filterExpansion.addUpdateListener(animator -> {
+            float progress = (float) animator.getAnimatedValue();
+            filterPanel.setTranslationX((from[0] - target[0]) * (1f - progress));
+            filterPanel.setTranslationY((from[1] - target[1]) * (1f - progress));
+            if (progress >= 1f) {
+                filterPanel.setClipBounds(null);
+            } else {
+                clip.set(0, 0, Math.round(width + (targetWidth - width) * progress),
+                        Math.round(height + (targetHeight - height) * progress));
+                filterPanel.setClipBounds(clip);
+            }
+        });
+        filterExpansion.start();
     }
 
     private void showFilters() {

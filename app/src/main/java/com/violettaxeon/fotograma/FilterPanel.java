@@ -22,6 +22,7 @@ import java.util.function.Consumer;
 final class FilterPanel extends LinearLayout {
     private final ScrollView scroll;
     private final TextView expand;
+    private final View handle;
     private final android.widget.EditText search;
     private final LinearLayout content;
     private final Consumer<CaptureFilter> selection;
@@ -38,6 +39,9 @@ final class FilterPanel extends LinearLayout {
         setOrientation(VERTICAL);
         setPadding(dp(10), dp(5), dp(10), dp(8));
         setBackground(CaptureUi.materialContainer(context, false, true));
+
+        handle = createHandle(resize);
+        addView(handle, new LayoutParams(-1, dp(30)));
 
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -81,9 +85,52 @@ final class FilterPanel extends LinearLayout {
         });
     }
 
+    private View createHandle(Runnable resize) {
+        var target = new android.widget.FrameLayout(getContext());
+        var grip = new View(getContext());
+        grip.setBackground(CaptureUi.rounded(getContext(), CaptureUi.muted(getContext()),
+                Color.TRANSPARENT, 4));
+        target.addView(grip, new android.widget.FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER));
+        target.setContentDescription("Ampliar filtros");
+        target.setFocusable(true);
+        target.setOnClickListener(view -> resize.run());
+        target.setOnTouchListener(new View.OnTouchListener() {
+            private float downY;
+            private final int slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+
+            @Override public boolean onTouch(View view, android.view.MotionEvent event) {
+                float direction = expanded ? 1f : -1f;
+                switch (event.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN -> {
+                        downY = event.getRawY();
+                        view.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    case android.view.MotionEvent.ACTION_MOVE -> {
+                        float distance = Math.max(0f, direction * (event.getRawY() - downY));
+                        grip.animate().cancel();
+                        grip.setTranslationY(direction * Math.min(dp(10), distance / 4f));
+                    }
+                    case android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        grip.animate().translationY(0f).setDuration(130).start();
+                        view.getParent().requestDisallowInterceptTouchEvent(false);
+                        float distance = event.getRawY() - downY;
+                        if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                                && (Math.abs(distance) <= slop || direction * distance >= dp(28))) {
+                            view.performClick();
+                        }
+                    }
+                    default -> { }
+                }
+                return true;
+            }
+        });
+        return target;
+    }
+
     void setExpanded(boolean expanded) {
         this.expanded = expanded;
         expand.setText(expanded ? "Reducir" : "Ampliar");
+        handle.setContentDescription(expanded ? "Reducir filtros" : "Ampliar filtros");
         search.setVisibility(expanded ? VISIBLE : GONE);
         if (!expanded) search.setText("");
         if (expanded) scroll.setLayoutParams(new LayoutParams(-1, 0, 1f));
