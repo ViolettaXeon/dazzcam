@@ -32,6 +32,8 @@ public final class UpdatesActivity extends ComponentActivity {
             });
     private MaterialSwitch notifications;
     private TextView latest;
+    private TextView downloadPercentage;
+    private com.google.android.material.progressindicator.LinearProgressIndicator downloadProgress;
     private TextView badge;
     private MaterialButton check, notes, download;
     private UpdateFeed.Release available;
@@ -75,6 +77,13 @@ public final class UpdatesActivity extends ComponentActivity {
         current.addView(badge);
         latest = text(versionCard, "", 15, false);
         androidx.core.view.ViewCompat.setAccessibilityLiveRegion(latest, View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        downloadProgress = (com.google.android.material.progressindicator.LinearProgressIndicator)
+                getLayoutInflater().inflate(R.layout.update_download_progress, versionCard, false);
+        versionCard.addView(downloadProgress);
+        downloadPercentage = text(versionCard, "", 13, false);
+        downloadPercentage.setGravity(Gravity.END);
+        downloadPercentage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        downloadPercentage.setVisibility(View.GONE);
         notes = button(versionCard, "Ver registro de cambios", () -> {
             if (available == null) return;
             new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
@@ -127,6 +136,8 @@ public final class UpdatesActivity extends ComponentActivity {
         badge.setText(BuildConfig.UPDATE_CHANNEL);
         available = null;
         latest.setText("Buscando en " + channel.id + "…");
+        downloadProgress.setVisibility(View.GONE);
+        downloadPercentage.setVisibility(View.GONE);
         notes.setEnabled(false);
         download.setVisibility(View.GONE);
         check.setEnabled(false);
@@ -181,11 +192,19 @@ public final class UpdatesActivity extends ComponentActivity {
         check.setEnabled(false);
         int id = requestId;
         latest.setText("Descargando Fotograma " + release.version() + "…");
+        downloadProgress.setIndeterminate(true);
+        downloadProgress.setVisibility(View.VISIBLE);
         requests.execute(() -> {
             java.io.File apk = null;
             String issue = null;
             try {
-                apk = UpdateInstaller.download(this, release);
+                apk = UpdateInstaller.download(this, release, percent -> runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing() || id != requestId || percent < 0) return;
+                    downloadProgress.setProgressCompat(percent, true);
+                    downloadPercentage.setText(java.text.NumberFormat.getPercentInstance().format(percent / 100.0));
+                    downloadPercentage.setVisibility(View.VISIBLE);
+                    if (percent == 100) latest.setText("Verificando la firma del APK…");
+                }));
             } catch (Exception error) {
                 android.util.Log.w("Fotograma", "Download or APK verification failed", error);
                 issue = "No se pudo descargar o verificar la actualización.";
@@ -198,6 +217,8 @@ public final class UpdatesActivity extends ComponentActivity {
                 download.setEnabled(true);
                 check.setEnabled(true);
                 if (id != requestId) return;
+                downloadProgress.setVisibility(View.GONE);
+                downloadPercentage.setVisibility(View.GONE);
                 latest.setText(failure == null ? "Fotograma " + release.version() + " listo para instalar" : failure);
                 if (result != null) {
                     try {

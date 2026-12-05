@@ -1,0 +1,13 @@
+<com.google.android.material.progressindicator.LinearProgressIndicator
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    style="@style/Widget.Material3Expressive.LinearProgressIndicator.Wavy"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="12dp"
+    android:contentDescription="@string/update_download_progress"
+    android:visibility="gone"
+    app:indicatorColor="@color/ui_accent"
+    app:trackColor="@color/ui_accent_container"
+    app:trackCornerRadius="4dp"
+    app:trackThickness="8dp" />

@@ -13,11 +13,12 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.function.IntConsumer;
 
 final class UpdateInstaller {
     private UpdateInstaller() {}
 
-    static File download(Context context, UpdateFeed.Release release) throws IOException {
+    static File download(Context context, UpdateFeed.Release release, IntConsumer progress) throws IOException {
         File directory = new File(context.getCacheDir(), "updates");
         Files.createDirectories(directory.toPath());
         File pending = File.createTempFile("fotograma-", ".apk", directory);
@@ -25,9 +26,29 @@ final class UpdateInstaller {
         try {
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(30000);
-            try (var input = connection.getInputStream()) {
-                Files.copy(input, pending.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            try (var input = connection.getInputStream();
+                 var output = Files.newOutputStream(pending.toPath())) {
+                long length = connection.getContentLengthLong();
+                long received = 0;
+                int reported = length > 0 ? 0 : -1;
+                progress.accept(reported);
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (Thread.currentThread().isInterrupted()) throw new IOException("Descarga cancelada");
+                    output.write(buffer, 0, count);
+                    received += count;
+                    if (length > 0) {
+                        int percent = Math.min(99, (int) (received * 100.0 / length));
+                        if (percent > reported) {
+                            reported = percent;
+                            progress.accept(percent);
+                        }
+                    }
+                }
+                if (length > 0 && received != length) throw new IOException("Descarga incompleta");
             }
+            progress.accept(100);
             var manager = context.getPackageManager();
             int flags = PackageManager.GET_SIGNING_CERTIFICATES;
             var installed = manager.getPackageInfo(context.getPackageName(), flags);
