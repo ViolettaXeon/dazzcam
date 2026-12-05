@@ -128,6 +128,7 @@ public final class CameraActivity extends ComponentActivity {
     private CameraOptionPanel proScale;
     private ProControls.Control selectedProControl;
     private PhotoColor previewColor = PhotoColor.NEUTRAL;
+    private FilmLook previewLook;
     private final java.util.EnumMap<ProControls.Control, TextView> proButtons =
             new java.util.EnumMap<>(ProControls.Control.class);
     private final androidx.activity.OnBackPressedCallback proBack =
@@ -606,12 +607,19 @@ public final class CameraActivity extends ComponentActivity {
 
     private void updateColorPreview() {
         PhotoColor next = captureMode == Mode.PRO ? pro.photoColor : PhotoColor.NEUTRAL;
-        if (next.equals(previewColor)) return;
+        FilmLook look = activePhotoFormat == PhotoFormat.RAW ? null : activeFilter().look;
+        if (next.equals(previewColor) && look == previewLook) return;
         previewColor = next;
+        previewLook = look;
         if (Build.VERSION.SDK_INT >= 31) {
-            viewfinder.setRenderEffect(next.equals(PhotoColor.NEUTRAL) ? null
+            var color = next.equals(PhotoColor.NEUTRAL) ? null
                     : android.graphics.RenderEffect.createColorFilterEffect(
-                            new android.graphics.ColorMatrixColorFilter(next.matrix())));
+                            new android.graphics.ColorMatrixColorFilter(next.matrix()));
+            if (look != null) {
+                var effect = android.graphics.RenderEffect.createColorFilterEffect(look.colorFilter());
+                color = color == null ? effect : android.graphics.RenderEffect.createChainEffect(effect, color);
+            }
+            viewfinder.setRenderEffect(color);
         }
     }
 
@@ -691,7 +699,7 @@ public final class CameraActivity extends ComponentActivity {
         if (videoQualitySurface.getVisibility() == View.VISIBLE && (canChange || opening)) {
             updateVideoQualityPanel(canChange);
         } else if (filterPanel.getVisibility() == View.VISIBLE && (canChange || opening)) {
-            filterPanel.update(filter, canChange);
+            filterPanel.update(activeFilter(), canChange);
         } else if (optionPanel.getVisibility() == View.VISIBLE && (canChange || opening)) {
             optionPanel.refresh(canChange);
         } else if (!canChange) {
@@ -1019,7 +1027,7 @@ public final class CameraActivity extends ComponentActivity {
                 }
                 case VIDEO -> {
                     addQuickRow(quickRows, flashButton, exposureButton, formatButton);
-                    addQuickRow(quickRows, gridButton, levelButton);
+                    addQuickRow(quickRows, gridButton, levelButton, filterButton);
                 }
                 case PORTRAIT -> {
                     addQuickRow(quickRows, flashButton, timerButton, exposureButton);
@@ -1059,8 +1067,8 @@ public final class CameraActivity extends ComponentActivity {
         boolean exposure = ready && camera.getCameraInfo().getExposureState().isExposureCompensationSupported();
         styleShortcut(exposureButton, "±", "Exposición", "Compensación de exposición",
                 exposure, exposure && camera.getCameraInfo().getExposureState().getExposureCompensationIndex() != 0);
-        styleShortcut(filterButton, "◈", "Estilos", "Filtros de foto · " + filter.label,
-                canChange, filter != CaptureFilter.ORIGINAL);
+        styleShortcut(filterButton, "◈", "Estilos", "Filtros · " + activeFilter().label,
+                canChange, activeFilter() != CaptureFilter.ORIGINAL);
         styleShortcut(aspectButton, ratio, "Proporción", "Proporción de foto " + ratio,
                 canChange && photo && captureMode != Mode.PANORAMA, false);
         styleShortcut(nightButton, "☾", "Noche", "Modo Noche",
@@ -1850,18 +1858,19 @@ public final class CameraActivity extends ComponentActivity {
         openOptionPanel();
         modeDock.setVisibility(View.VISIBLE);
         captureDock.setVisibility(View.GONE);
-        filterPanel.show(filter);
+        filterPanel.show(activeFilter(), isVideoMode());
         filterSurface.revealFromBottom();
+    }
+
+    private CaptureFilter activeFilter() {
+        return isVideoMode() && filter.look == null ? CaptureFilter.ORIGINAL : filter;
     }
 
     private void chooseFilter(CaptureFilter choice) {
         if (!canChangeModes()) return;
         filter = choice;
         getPreferences(MODE_PRIVATE).edit().putString("filter", filter.name()).apply();
-        if (!isVideoMode()) {
-            status.setText(filter == CaptureFilter.ORIGINAL
-                    ? "Foto con color original" : "Estilo de foto · " + filter.label);
-        }
+        status.setText(filter == CaptureFilter.ORIGINAL ? "Color original" : "Estilo · " + filter.label);
         updateControls();
     }
 
@@ -2623,10 +2632,13 @@ public final class CameraActivity extends ComponentActivity {
             pending = library.newCapture(true);
             File target = pending;
             boolean hdr = videoHdrActive;
+            CaptureFilter selected = activeFilter();
+            Location location = captureLocation();
             var prepared = videoCapture.getOutput().prepareRecording(this,
-                    new FileOutputOptions.Builder(target).setLocation(captureLocation()).build());
-            if (audio && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                    == PackageManager.PERMISSION_GRANTED) {
+                    new FileOutputOptions.Builder(target).setLocation(location).build());
+            boolean withAudio = audio && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED;
+            if (withAudio) {
                 prepared = prepared.withAudioEnabled();
             }
             recording = prepared.start(ContextCompat.getMainExecutor(this), event -> {
@@ -2639,33 +2651,26 @@ public final class CameraActivity extends ComponentActivity {
                     recording = null;
                     recordingPaused = false;
                     pausePending = false;
-                    String message = "Video guardado en Biblioteca";
-                    try {
-                        boolean interruptedWithData = result.getError()
-                                == VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE
-                                && result.getRecordingStats().getRecordedDurationNanos() > 0;
-                        if ((result.hasError() && !interruptedWithData) || target.length() == 0) {
-                            throw new IOException("Recording failed: " + result.getError(), result.getCause());
-                        }
-                        File info = CaptureMetadata.videoInfo(target);
-                        try {
-                            java.nio.file.Files.write(info.toPath(), ("Filtro: Original\nHDR: " + (hdr ? "HLG de 10 bits" : "desactivado")
-                                    + "\nISO y exposición por fotograma no disponibles")
-                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                            library.publish(target);
-                        } catch (IOException error) {
-                            info.delete();
-                            throw error;
-                        }
-                    } catch (IOException error) {
-                        Log.w(TAG, "Video could not be saved", error);
+                    boolean interruptedWithData = result.getError()
+                            == VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE
+                            && result.getRecordingStats().getRecordedDurationNanos() > 0;
+                    if ((result.hasError() && !interruptedWithData) || target.length() == 0) {
+                        Log.w(TAG, "Recording failed: " + result.getError(), result.getCause());
                         target.delete();
-                        message = "No se pudo guardar el video";
+                        finishCapture("No se pudo guardar el video");
+                    } else if (selected.look == null) {
+                        publishVideo(target, selected, hdr, "Video guardado en Biblioteca");
+                    } else {
+                        busy = true;
+                        if (!isDestroyed()) {
+                            status.setText("Aplicando " + selected.label + "…");
+                            updateControls();
+                        }
+                        gradeVideo(target, selected, hdr, withAudio, location);
                     }
-                    finishCapture(message);
                 }
             });
-            status.setText(audio ? "Grabando…" : "Grabando sin audio…");
+            status.setText(withAudio ? "Grabando…" : "Grabando sin audio…");
             updateControls();
         } catch (IOException | RuntimeException error) {
             if (pending != null) {
@@ -2673,6 +2678,47 @@ public final class CameraActivity extends ComponentActivity {
             }
             Log.w(TAG, "Recording could not start", error);
             finishCapture("No se pudo iniciar el video");
+        }
+    }
+
+    private void gradeVideo(File original, CaptureFilter selected, boolean hdr, boolean audio, Location location) {
+        File graded = new File(original.getParentFile(),
+                original.getName().replace(".mp4.pending", "-graded.mp4.pending"));
+        FilmVideo.export(getApplicationContext(), original, graded, selected.look, hdr, audio, location, error -> {
+            if (error == null && graded.length() > 0
+                    && publishVideoFile(graded, selected, false)) {
+                original.delete();
+                finishCapture("Video guardado · " + selected.label);
+            } else {
+                if (error != null) Log.w(TAG, "Video filter export failed", error);
+                graded.delete();
+                publishVideo(original, CaptureFilter.ORIGINAL, hdr,
+                        "No se pudo aplicar el filtro · video original guardado");
+            }
+        });
+    }
+
+    private void publishVideo(File target, CaptureFilter selected, boolean hdr, String message) {
+        if (!publishVideoFile(target, selected, hdr)) {
+            target.delete();
+            message = "No se pudo guardar el video";
+        }
+        finishCapture(message);
+    }
+
+    private boolean publishVideoFile(File target, CaptureFilter selected, boolean hdr) {
+        File info = CaptureMetadata.videoInfo(target);
+        try {
+            java.nio.file.Files.write(info.toPath(), ("Filtro: " + selected.label
+                    + "\nHDR: " + (hdr ? "HLG de 10 bits" : "desactivado")
+                    + "\nISO y exposición por fotograma no disponibles")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            library.publish(target);
+            return true;
+        } catch (IOException error) {
+            Log.w(TAG, "Video could not be saved", error);
+            info.delete();
+            return false;
         }
     }
 

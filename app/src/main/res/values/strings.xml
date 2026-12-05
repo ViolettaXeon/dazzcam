@@ -12,6 +12,8 @@
     <string name="camera_retry">Reintentar</string>
     <string name="processing">Revelando foto…</string>
     <string name="filter_title">Filtros</string>
+    <string name="filter_video_section">VIDEO</string>
+    <string name="filter_lana_section">Lana Del Rey</string>
     <string name="filter_photo_section">FOTOGRAFÍA</string>
     <string name="welcome_title">Te damos la bienvenida a Fotograma</string>
     <string name="welcome_camera_title">Cámara</string>

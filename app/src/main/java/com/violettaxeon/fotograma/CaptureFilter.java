@@ -23,16 +23,28 @@ enum CaptureFilter {
     NEW_MOON("new moon", R.drawable.filter_icon_new_moon, new FilterRecipe(-12, 20, -21, 17, 2, 5, 11, 8, -14, 59, -13, 0, 7, 0, 15)),
     ECLIPSE("eclipse", R.drawable.filter_icon_eclipse, new FilterRecipe(-14, 8, -17, -14, 27, -11, 26, -51, -10, 6, 14, 0, 25, 0, 28)),
     BREAKING_DAWN_1("breaking dawn 1", R.drawable.filter_icon_breaking_dawn_1, new FilterRecipe(9, 22, -20, 26, -14, 15, -7, 16, 11, 76, 18, 0, 4, 0, 7)),
-    BREAKING_DAWN_2("breaking dawn 2", R.drawable.filter_icon_breaking_dawn_2, new FilterRecipe(-8, 14, -11, -12, 29, 2, 23, 8, 1, 9, 47, 0, 16, 0, 17));
+    BREAKING_DAWN_2("breaking dawn 2", R.drawable.filter_icon_breaking_dawn_2, new FilterRecipe(-8, 14, -11, -12, 29, 2, 23, 8, 1, 9, 47, 0, 16, 0, 17)),
+
+    PARADISE("paradise", FilmLook.PARADISE),
+    LUST_FOR_LIFE("lust for life", FilmLook.LUST_FOR_LIFE);
 
     final String label;
     final int icon;
     final FilterRecipe recipe;
+    final FilmLook look;
 
     CaptureFilter(String label, int icon, FilterRecipe recipe) {
         this.label = label;
         this.icon = icon;
         this.recipe = recipe;
+        this.look = null;
+    }
+
+    CaptureFilter(String label, FilmLook look) {
+        this.label = label;
+        this.icon = 0;
+        this.recipe = null;
+        this.look = look;
     }
 
     static CaptureFilter fromName(String name) {

@@ -29,7 +29,8 @@ final class FilterPanel extends LinearLayout {
     private CaptureFilter current;
     private boolean selectable = true;
     private boolean expanded;
-    private final EnumMap<CaptureFilter, View> photoTiles = new EnumMap<>(CaptureFilter.class);
+    private boolean video;
+    private final EnumMap<CaptureFilter, View> tiles = new EnumMap<>(CaptureFilter.class);
 
     FilterPanel(Context context, Runnable back, Runnable resize, Consumer<CaptureFilter> selection) {
         super(context);
@@ -71,11 +72,11 @@ final class FilterPanel extends LinearLayout {
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
 
         columns = getResources().getConfiguration().screenWidthDp > 540 ? 4 : 3;
-        addSection("");
+        rebuildSections("");
         search.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
-                addSection(text.toString().trim().toLowerCase(java.util.Locale.ROOT));
+                rebuildSections(text.toString().trim().toLowerCase(java.util.Locale.ROOT));
                 scroll.scrollTo(0, 0);
             }
             @Override public void afterTextChanged(android.text.Editable text) {}
@@ -193,8 +194,12 @@ final class FilterPanel extends LinearLayout {
         scroll.setLayoutParams(layout);
     }
 
-    void show(CaptureFilter photo) {
-        update(photo, true);
+    void show(CaptureFilter filter, boolean video) {
+        if (this.video != video) {
+            this.video = video;
+            rebuildSections(search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT));
+        }
+        update(filter, true);
         scroll.scrollTo(0, 0);
         setVisibility(VISIBLE);
     }
@@ -202,26 +207,39 @@ final class FilterPanel extends LinearLayout {
     void update(CaptureFilter photo, boolean canSelect) {
         current = photo;
         selectable = canSelect;
-        updateTiles(photoTiles, photo, canSelect);
+        updateTiles(tiles, photo, canSelect);
     }
 
-    private void addSection(String query) {
+    private void rebuildSections(String query) {
         content.removeAllViews();
-        photoTiles.clear();
+        tiles.clear();
         Context context = getContext();
-        var section = CaptureUi.label(context, context.getString(R.string.filter_photo_section), 13, CaptureUi.accent(context));
+        addSection(video ? R.string.filter_video_section : R.string.filter_photo_section, query, false);
+        addSection(R.string.filter_lana_section, query, true);
+        if (tiles.isEmpty()) {
+            content.addView(CaptureUi.label(context, "No hay filtros con ese nombre", 14, CaptureUi.muted(context)));
+        }
+        updateTiles(tiles, current, selectable);
+    }
+
+    private void addSection(int title, String query, boolean shared) {
+        Context context = getContext();
+        String label = context.getString(title);
+        boolean matchesSection = label.toLowerCase(java.util.Locale.ROOT).contains(query);
+        CaptureFilter[] filters = java.util.Arrays.stream(CaptureFilter.values())
+                .filter(filter -> shared ? filter.look != null
+                        : filter.look == null && (!video || filter == CaptureFilter.ORIGINAL))
+                .filter(filter -> matchesSection || filter.label.contains(query))
+                .toArray(CaptureFilter[]::new);
+        if (filters.length == 0) return;
+
+        var section = CaptureUi.label(context, label, 13, CaptureUi.accent(context));
         section.setGravity(Gravity.START);
         section.setTypeface(android.graphics.Typeface.create(section.getResources().getFont(R.font.roboto_flex), 700, false));
         section.setPadding(dp(4), dp(9), 0, dp(6));
         ViewCompat.setAccessibilityHeading(section, true);
         content.addView(section, new LayoutParams(-1, -2));
 
-        CaptureFilter[] filters = java.util.Arrays.stream(CaptureFilter.values())
-                .filter(filter -> filter.label.toLowerCase(java.util.Locale.ROOT).contains(query))
-                .toArray(CaptureFilter[]::new);
-        if (filters.length == 0) {
-            content.addView(CaptureUi.label(context, "No hay filtros con ese nombre", 14, CaptureUi.muted(context)));
-        }
         for (int start = 0; start < filters.length; start += columns) {
             LinearLayout row = new LinearLayout(context);
             row.setBaselineAligned(false);
@@ -236,13 +254,12 @@ final class FilterPanel extends LinearLayout {
                     CaptureFilter filter = filters[index];
                     View tile = tile(filter, () -> selection.accept(filter));
                     row.addView(tile, tileLayout);
-                    photoTiles.put(filter, tile);
+                    tiles.put(filter, tile);
                 } else {
                     row.addView(new View(context), tileLayout);
                 }
             }
         }
-        updateTiles(photoTiles, current, selectable);
     }
 
     private View tile(CaptureFilter filter, Runnable onClick) {
