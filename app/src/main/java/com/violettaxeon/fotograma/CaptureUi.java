@@ -112,7 +112,7 @@ final class CaptureUi {
         header.setPadding(dp(context, 20), dp(context, 12), dp(context, 12), 0);
         TextView heading = label(context, title, 19, text(context));
         heading.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setTypeface(android.graphics.Typeface.create(heading.getResources().getFont(R.font.roboto_flex), 700, false));
         ViewCompat.setAccessibilityHeading(heading, true);
         header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
         var close = navigation(context, R.drawable.camera_controls_close,
@@ -130,7 +130,7 @@ final class CaptureUi {
 
     static TextView control(Context context, CharSequence text, View.OnClickListener action) {
         TextView button = label(context, text, 13, text(context));
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTypeface(android.graphics.Typeface.create(button.getResources().getFont(R.font.roboto_flex), 700, false));
         button.setMinHeight(dp(context, 48));
         button.setPadding(dp(context, 13), 0, dp(context, 13), 0);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(withAlpha(accent(context), 0x38)),

@@ -21,10 +21,19 @@ import java.util.function.Consumer;
 
 final class FilterPanel extends LinearLayout {
     private final ScrollView scroll;
+    private final TextView expand;
+    private final android.widget.EditText search;
+    private final LinearLayout content;
+    private final Consumer<CaptureFilter> selection;
+    private final int columns;
+    private CaptureFilter current;
+    private boolean selectable = true;
+    private boolean expanded;
     private final EnumMap<CaptureFilter, View> photoTiles = new EnumMap<>(CaptureFilter.class);
 
-    FilterPanel(Context context, Runnable back, Consumer<CaptureFilter> selection) {
+    FilterPanel(Context context, Runnable back, Runnable resize, Consumer<CaptureFilter> selection) {
         super(context);
+        this.selection = selection;
         setVisibility(GONE);
         setOrientation(VERTICAL);
         setPadding(dp(10), dp(5), dp(10), dp(8));
@@ -37,26 +46,52 @@ final class FilterPanel extends LinearLayout {
         header.addView(previous, new LayoutParams(dp(48), dp(48)));
         var title = CaptureUi.label(context, context.getString(R.string.filter_title), 18, CaptureUi.text(context));
         title.setGravity(Gravity.START);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setTypeface(android.graphics.Typeface.create(title.getResources().getFont(R.font.roboto_flex), 700, false));
         ViewCompat.setAccessibilityHeading(title, true);
         var titleLayout = new LayoutParams(0, -2, 1f);
         titleLayout.setMarginStart(dp(10));
         header.addView(title, titleLayout);
+        expand = CaptureUi.control(context, "Ampliar", view -> resize.run());
+        header.addView(expand);
         addView(header, new LayoutParams(-1, -2));
+
+        search = new android.widget.EditText(context);
+        search.setSingleLine();
+        search.setHint("Buscar filtros");
+        search.setVisibility(GONE);
+        addView(search, new LayoutParams(-1, -2));
 
         scroll = new ScrollView(context);
         scroll.setPadding(0, dp(5), 0, dp(2));
         scroll.setClipToPadding(false);
         addView(scroll, new LayoutParams(-1, dp(180)));
-        LinearLayout content = new LinearLayout(context);
+        content = new LinearLayout(context);
         content.setOrientation(VERTICAL);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
 
-        int columns = getResources().getConfiguration().screenWidthDp > 540 ? 4 : 3;
-        addSection(content, columns, selection);
+        columns = getResources().getConfiguration().screenWidthDp > 540 ? 4 : 3;
+        addSection("");
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                addSection(text.toString().trim().toLowerCase(java.util.Locale.ROOT));
+                scroll.scrollTo(0, 0);
+            }
+            @Override public void afterTextChanged(android.text.Editable text) {}
+        });
+    }
+
+    void setExpanded(boolean expanded) {
+        this.expanded = expanded;
+        expand.setText(expanded ? "Reducir" : "Ampliar");
+        search.setVisibility(expanded ? VISIBLE : GONE);
+        if (!expanded) search.setText("");
+        if (expanded) scroll.setLayoutParams(new LayoutParams(-1, 0, 1f));
+        else scroll.setLayoutParams(new LayoutParams(-1, dp(180)));
     }
 
     void fitHeight(int screenHeight) {
+        if (expanded) return;
         int height = Math.max(dp(76), Math.min(dp(300), screenHeight * 43 / 100 - dp(55)));
         var layout = scroll.getLayoutParams();
         if (layout.height == height) return;
@@ -71,19 +106,28 @@ final class FilterPanel extends LinearLayout {
     }
 
     void update(CaptureFilter photo, boolean canSelect) {
+        current = photo;
+        selectable = canSelect;
         updateTiles(photoTiles, photo, canSelect);
     }
 
-    private void addSection(LinearLayout content, int columns, Consumer<CaptureFilter> selection) {
+    private void addSection(String query) {
+        content.removeAllViews();
+        photoTiles.clear();
         Context context = getContext();
         var section = CaptureUi.label(context, context.getString(R.string.filter_photo_section), 13, CaptureUi.accent(context));
         section.setGravity(Gravity.START);
-        section.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        section.setTypeface(android.graphics.Typeface.create(section.getResources().getFont(R.font.roboto_flex), 700, false));
         section.setPadding(dp(4), dp(9), 0, dp(6));
         ViewCompat.setAccessibilityHeading(section, true);
         content.addView(section, new LayoutParams(-1, -2));
 
-        CaptureFilter[] filters = CaptureFilter.values();
+        CaptureFilter[] filters = java.util.Arrays.stream(CaptureFilter.values())
+                .filter(filter -> filter.label.toLowerCase(java.util.Locale.ROOT).contains(query))
+                .toArray(CaptureFilter[]::new);
+        if (filters.length == 0) {
+            content.addView(CaptureUi.label(context, "No hay filtros con ese nombre", 14, CaptureUi.muted(context)));
+        }
         for (int start = 0; start < filters.length; start += columns) {
             LinearLayout row = new LinearLayout(context);
             row.setBaselineAligned(false);
@@ -104,6 +148,7 @@ final class FilterPanel extends LinearLayout {
                 }
             }
         }
+        updateTiles(photoTiles, current, selectable);
     }
 
     private View tile(CaptureFilter filter, Runnable onClick) {
@@ -133,7 +178,7 @@ final class FilterPanel extends LinearLayout {
         art.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(art, new LayoutParams(-1, dp(48)));
         TextView label = CaptureUi.label(context, filter.label, 12, CaptureUi.text(context));
-        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        label.setTypeface(android.graphics.Typeface.create(label.getResources().getFont(R.font.roboto_flex), 700, false));
         label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(label, new LayoutParams(-1, -2));
         tile.setOnClickListener(view -> onClick.run());

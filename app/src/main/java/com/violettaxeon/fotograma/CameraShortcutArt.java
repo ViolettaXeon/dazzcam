@@ -17,7 +17,7 @@ final class CameraShortcutArt {
         int size = CaptureUi.dp(context, 50);
         int iconSize = CaptureUi.dp(context, 27);
         int color = active ? CaptureUi.accent(context) : CaptureUi.text(context);
-        Drawable icon = resource == 0 ? new TextMark(symbol, color) : context.getDrawable(resource);
+        Drawable icon = resource == 0 ? new TextMark(context, symbol, color) : context.getDrawable(resource);
         var background = CaptureUi.rounded(context,
                 CaptureUi.withAlpha(active ? CaptureUi.selected(context) : CaptureUi.base(context), 0xdd),
                 CaptureUi.withAlpha(active ? CaptureUi.accent(context) : CaptureUi.outline(context), 0xae),
@@ -46,11 +46,11 @@ final class CameraShortcutArt {
         private final String symbol;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        TextMark(String symbol, int color) {
+        TextMark(Context context, String symbol, int color) {
             this.symbol = symbol;
             paint.setColor(color);
             paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            paint.setTypeface(Typeface.create(context.getResources().getFont(R.font.roboto_flex), 500, false));
         }
 
         @Override

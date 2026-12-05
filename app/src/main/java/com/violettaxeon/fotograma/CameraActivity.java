@@ -145,14 +145,20 @@ public final class CameraActivity extends ComponentActivity {
     private VideoQualityPanel videoQualityPanel;
     private CameraPanelSurface videoQualitySurface;
     private CameraPanelSurface optionSurface, filterSurface, proSurface;
+    private android.app.Dialog expandedFilters;
+    private FrameLayout.LayoutParams compactFilterLayout;
     private boolean optionsFromControls;
     private Camera camera;
     private Location recentLocation;
     private CancellationSignal locationRequest;
     private ExtensionsManager extensions;
+    private final boolean heifAvailable = PhotoFormat.heifSupported();
+    private boolean rawAvailable;
+    private PhotoFormat activePhotoFormat = PhotoFormat.JPEG;
     private boolean hdrAvailable;
     private boolean hdrActive;
     private boolean hdrExtensionActive;
+    private boolean videoStabilizationRequested;
     private boolean videoHdrAvailable;
     private boolean videoHdrActive;
     private boolean hardwarePortrait;
@@ -478,7 +484,7 @@ public final class CameraActivity extends ComponentActivity {
         videoLayout.gravity = Gravity.CENTER_HORIZONTAL;
         videoLayout.topMargin = dp(4);
         shell.addView(videoQualitySurface, videoLayout);
-        filterPanel = new FilterPanel(this, this::backFromControls, this::chooseFilter);
+        filterPanel = new FilterPanel(this, this::backFromFilters, this::toggleFilterExpansion, this::chooseFilter);
         filterSurface = new CameraPanelSurface(this, filterPanel, false);
         var filterLayout = new LinearLayout.LayoutParams(
                 getResources().getConfiguration().screenWidthDp > 540 ? dp(480) : -1, -2);
@@ -683,7 +689,7 @@ public final class CameraActivity extends ComponentActivity {
         shutter.setText(countdown > 0 ? Integer.toString(countdown)
                 : recording != null ? "■" : isVideoMode() ? "●" : "");
         shutter.setTextSize(25);
-        shutter.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        shutter.setTypeface(android.graphics.Typeface.create(shutter.getResources().getFont(R.font.roboto_flex), 700, false));
         shutter.setTextColor(0xff74232d);
         shutter.setContentDescription(countdown > 0 ? "Cancelar temporizador"
                 : recording != null ? "Detener grabación"
@@ -890,11 +896,11 @@ public final class CameraActivity extends ComponentActivity {
     private void updateTopFormat(boolean enabled) {
         var prefs = CameraSettingsActivity.preferences(this);
         boolean video = isVideoMode();
-        String format = video ? "MP4" : "JPEG";
+        String format = video ? "MP4" : activePhotoFormat.name();
         String detail;
         if (video) {
             detail = activeVideoFps > 0 ? activeVideoQuality + " · " + activeVideoFps : activeVideoQuality;
-        } else if (captureMode == Mode.PANORAMA) {
+        } else if (captureMode == Mode.PANORAMA || activePhotoFormat == PhotoFormat.RAW) {
             detail = "";
         } else {
             detail = photoResolutionLabel(PHOTO_EDGES[photoSizeIndex(prefs)], photoShortRatio(prefs));
@@ -1092,7 +1098,7 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private boolean photoFlashAvailable() {
-        return imageCapture != null && !nightActive && !hdrActive && liveCapture == null && !hardwarePortrait
+        return imageCapture != null && activePhotoFormat != PhotoFormat.RAW && !nightActive && !hdrActive && liveCapture == null && !hardwarePortrait
                 && (front ? captureMode != Mode.PANORAMA : flashAvailable);
     }
 
@@ -1277,21 +1283,29 @@ public final class CameraActivity extends ComponentActivity {
         var prefs = CameraSettingsActivity.preferences(this);
         double ratio = photoShortRatio(prefs);
         showOptions("Formato y resolución", List.of(
-                        photoSizeOption(PHOTO_EDGES[0], ratio, R.drawable.glyph_resolution_1200,
-                                R.drawable.glyph_resolution_1200_on),
-                        photoSizeOption(PHOTO_EDGES[1], ratio, R.drawable.glyph_resolution_1800,
-                                R.drawable.glyph_resolution_1800_on),
-                        photoSizeOption(PHOTO_EDGES[2], ratio, R.drawable.glyph_resolution_2400,
-                                R.drawable.glyph_resolution_2400_on)),
+                        photoSizeOption(PHOTO_EDGES[0], ratio),
+                        photoSizeOption(PHOTO_EDGES[1], ratio),
+                        photoSizeOption(PHOTO_EDGES[2], ratio)),
                 () -> photoSizeIndex(prefs), value -> {
                     prefs.edit().putInt(PHOTO_SIZE, PHOTO_EDGES[value]).apply();
                     updateControls();
                 });
-        optionPanel.showPhotoFormats();
-        optionPanel.setHint(ratio > 0
+        optionPanel.showPhotoFormats(requestedPhotoFormat(prefs), heifAvailable, rawAvailable
+                && (captureMode == Mode.PHOTO || captureMode == Mode.PRO), format -> {
+            prefs.edit().putString(CameraSettingsActivity.PHOTO_FORMAT, format.name()).apply();
+            hideQuickPanel();
+            refreshCamera();
+        });
+        optionPanel.setHint(activePhotoFormat == PhotoFormat.RAW
+                ? "RAW conserva la resolución y los datos del sensor."
+                : ratio > 0
                 ? "MP aproximados para la proporción actual. Los píxeles indican el límite del lado largo."
                 : "El lado largo se limita a los píxeles indicados. Los MP dependen del encuadre.");
         return true;
+    }
+
+    private static PhotoFormat requestedPhotoFormat(android.content.SharedPreferences prefs) {
+        return PhotoFormat.valueOf(prefs.getString(CameraSettingsActivity.PHOTO_FORMAT, "JPEG"));
     }
 
     private static int photoSizeIndex(android.content.SharedPreferences prefs) {
@@ -1312,12 +1326,12 @@ public final class CameraActivity extends ComponentActivity {
         return longEdge > 0 ? shortEdge / (double) longEdge : 0;
     }
 
-    private static CameraOptionPanel.Option photoSizeOption(int edge, double ratio, int glyph, int selectedGlyph) {
+    private static CameraOptionPanel.Option photoSizeOption(int edge, double ratio) {
         String size = "Hasta " + edge + " px";
         String resolution = ratio > 0 ? photoResolutionLabel(edge, ratio) : "";
         return new CameraOptionPanel.Option(
                 resolution.isEmpty() ? size : size + " · " + resolution + " aprox.",
-                resolution, glyph, selectedGlyph, true);
+                edge + " px", 0, 0, true);
     }
 
     private static String photoResolutionLabel(int edge, double ratio) {
@@ -1551,10 +1565,13 @@ public final class CameraActivity extends ComponentActivity {
 
     private void openModeControls(Mode option) {
         if (!canChangeModes()) return;
-        if (captureMode == option && controlsBack.isEnabled()
+        if (captureMode != option) {
+            selectMode(option);
+            return;
+        }
+        if (controlsBack.isEnabled()
                 && quickPanel.getVisibility() == View.VISIBLE && !optionsFromControls
                 && captureDock.getVisibility() == View.GONE) return;
-        selectMode(option);
         hideQuickPanel();
         showQuickPanel();
     }
@@ -1675,6 +1692,41 @@ public final class CameraActivity extends ComponentActivity {
         }, ContextCompat.getMainExecutor(this));
     }
 
+    private void backFromFilters() {
+        if (expandedFilters != null) expandedFilters.dismiss();
+        else backFromControls();
+    }
+
+    private void toggleFilterExpansion() {
+        if (expandedFilters != null) {
+            expandedFilters.dismiss();
+            return;
+        }
+        compactFilterLayout = (FrameLayout.LayoutParams) filterPanel.getLayoutParams();
+        filterSurface.removeView(filterPanel);
+        var full = new FrameLayout(this);
+        full.setBackgroundColor(CaptureUi.base(this));
+        CaptureUi.fitSystemBars(full, 8);
+        filterPanel.setExpanded(true);
+        full.addView(filterPanel, new FrameLayout.LayoutParams(-1, -1));
+        var dialog = new android.app.Dialog(this, R.style.AppTheme);
+        expandedFilters = dialog;
+        dialog.setContentView(full);
+        dialog.setOnDismissListener(ignored -> {
+            full.removeView(filterPanel);
+            filterPanel.setExpanded(false);
+            filterSurface.addView(filterPanel, compactFilterLayout);
+            if (filterSurface.getParent() instanceof View parent) filterPanel.fitHeight(parent.getHeight());
+            expandedFilters = null;
+        });
+        dialog.show();
+        var window = dialog.getWindow();
+        if (window != null) {
+            WindowCompat.setDecorFitsSystemWindows(window, false);
+            window.setLayout(-1, -1);
+        }
+    }
+
     private void showFilters() {
         openOptionPanel();
         filterPanel.show(filter);
@@ -1772,6 +1824,16 @@ public final class CameraActivity extends ComponentActivity {
             }
             updateControls();
         } catch (Exception error) {
+            if (isVideoMode() && videoStabilizationRequested) {
+                try {
+                    Log.w(TAG, "Video session rejected stabilization; retrying", error);
+                    bindCamera(false, true, true, false);
+                    updateControls();
+                    return;
+                } catch (Exception fallbackError) {
+                    error.addSuppressed(fallbackError);
+                }
+            }
             if (hdrActive) {
                 try {
                     Log.w(TAG, "Photo HDR failed, retrying in SDR", error);
@@ -1798,6 +1860,12 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void bindCamera(boolean allowExtensions, boolean allowPhotoHdr) throws Exception {
+        bindCamera(allowExtensions, allowPhotoHdr, true, true);
+    }
+
+    private void bindCamera(boolean allowExtensions, boolean allowPhotoHdr, boolean allowRaw, boolean allowStabilization) throws Exception {
+        activePhotoFormat = PhotoFormat.JPEG;
+        videoStabilizationRequested = false;
         hardwareNight = false;
         hardwarePortrait = false;
         hdrActive = false;
@@ -1823,13 +1891,21 @@ public final class CameraActivity extends ComponentActivity {
         hdrAvailable = allowPhotoHdr && (hdrExtensionAvailable || CameraHardware.supportsHdrScene(cameraInfo));
         flashAvailable = cameraInfo.hasFlashUnit();
         var prefs = CameraSettingsActivity.preferences(this);
-        boolean live = captureMode == Mode.PHOTO && liveRequested();
-        nightActive = captureMode == Mode.PHOTO && !live && prefs.getBoolean(NIGHT, false);
+        rawAvailable = allowRaw && ImageCapture.getImageCaptureCapabilities(cameraInfo)
+                .getSupportedOutputFormats().contains(ImageCapture.OUTPUT_FORMAT_RAW);
+        PhotoFormat requestedFormat = requestedPhotoFormat(prefs);
+        boolean raw = requestedFormat == PhotoFormat.RAW && rawAvailable
+                && (captureMode == Mode.PHOTO || captureMode == Mode.PRO);
+        boolean live = !raw && captureMode == Mode.PHOTO && liveRequested();
+        activePhotoFormat = raw ? PhotoFormat.RAW
+                : !isVideoMode() && captureMode != Mode.PANORAMA && !live
+                    && requestedFormat == PhotoFormat.HEIF && heifAvailable ? PhotoFormat.HEIF : PhotoFormat.JPEG;
+        nightActive = !raw && captureMode == Mode.PHOTO && !live && prefs.getBoolean(NIGHT, false);
         hardwareNight = nightActive && allowExtensions && extensions != null
                 && extensions.isExtensionAvailable(lens, ExtensionMode.NIGHT);
         videoHdrActive = isVideoMode() && videoHdrAvailable
                 && prefs.getInt(CameraSettingsActivity.VIDEO_HDR, 0) == 1;
-        hdrActive = captureMode == Mode.PHOTO && !live && !nightActive && hdrAvailable
+        hdrActive = !raw && captureMode == Mode.PHOTO && !live && !nightActive && hdrAvailable
                 && prefs.getInt(CameraSettingsActivity.HDR, 0) == 1;
         hdrExtensionActive = hdrActive && hdrExtensionAvailable;
         hardwarePortrait = captureMode == Mode.PORTRAIT && allowExtensions && extensions != null
@@ -1839,7 +1915,7 @@ public final class CameraActivity extends ComponentActivity {
                     hardwareNight ? ExtensionMode.NIGHT : hdrExtensionActive ? ExtensionMode.HDR : ExtensionMode.BOKEH);
         }
         int rotation = viewfinder.getDisplay().getRotation();
-        Rational aspect = photoAspect(isVideoMode() ? 1 : prefs.getInt(CameraSettingsActivity.ASPECT, 0));
+        Rational aspect = photoAspect(raw ? 0 : isVideoMode() ? 1 : prefs.getInt(CameraSettingsActivity.ASPECT, 0));
         if (captureMode == Mode.PANORAMA) aspect = photoAspect(0);
         guides.setAspect(aspect == null ? 0 : aspect.floatValue());
         viewfinder.setScaleType(aspect == null ? PreviewView.ScaleType.FILL_CENTER : PreviewView.ScaleType.FIT_CENTER);
@@ -1847,7 +1923,7 @@ public final class CameraActivity extends ComponentActivity {
         preview.setSurfaceProvider(viewfinder.getSurfaceProvider());
         UseCaseGroup.Builder cases = new UseCaseGroup.Builder().addUseCase(preview);
         var viewport = aspect == null ? viewfinder.getViewPort() : new ViewPort.Builder(aspect, rotation).build();
-        if (viewport != null) cases.setViewPort(viewport);
+        if (!raw && viewport != null) cases.setViewPort(viewport);
 
         provider.unbindAll();
         if (isVideoMode()) {
@@ -1863,7 +1939,9 @@ public final class CameraActivity extends ComponentActivity {
                     }
                 }
             }
-            var automatic = newVideoCapture(quality, range, rotation);
+            videoStabilizationRequested = allowStabilization && videoCapabilities.isStabilizationSupported()
+                    && prefs.getBoolean(CameraSettingsActivity.VIDEO_STABILIZATION, true);
+            var automatic = newVideoCapture(quality, range, rotation, videoStabilizationRequested);
             SessionConfig automaticSession = videoSession(preview, automatic, viewport, null);
             videoRates = videoFrameRates(cameraInfo, automaticSession);
             boolean motoFallback = videoRates.isEmpty() && CameraHardware.isMotoG05()
@@ -1904,7 +1982,8 @@ public final class CameraActivity extends ComponentActivity {
             }
             String videoRange = videoHdrActive ? "HDR HLG" : "SDR";
             String speed = activeVideoFps > 0 ? activeVideoFps + " FPS" : "FPS automáticos";
-            status.setText(videoRange + " · " + activeVideoQuality + " · " + speed);
+            status.setText(videoRange + " · " + activeVideoQuality + " · " + speed
+                    + (capture.isVideoStabilizationEnabled() ? " · Estabilizado" : ""));
             videoCapture = capture;
         } else {
             var imageBuilder = new ImageCapture.Builder()
@@ -1912,8 +1991,16 @@ public final class CameraActivity extends ComponentActivity {
                             : ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setTargetRotation(rotation);
             if (hdrActive && !hdrExtensionActive) CameraHardware.enableHdrScene(imageBuilder);
+            if (raw) imageBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW);
             ImageCapture capture = imageBuilder.build();
-            bindPhoto(lens, cases, preview, capture, viewport, rotation, live);
+            try {
+                bindPhoto(lens, cases, preview, capture, raw ? null : viewport, rotation, live);
+            } catch (IllegalArgumentException error) {
+                if (!raw) throw error;
+                Log.w(TAG, "RAW session incompatible", error);
+                bindCamera(allowExtensions, allowPhotoHdr, false, allowStabilization);
+                return;
+            }
             var depth = portraitControl();
             if (hardwarePortrait && depth == null) {
                 bindCamera(false, true);
@@ -1933,7 +2020,9 @@ public final class CameraActivity extends ComponentActivity {
             else if (hdrActive) status.setText("Foto · HDR activo");
             else if (captureMode == Mode.PHOTO && prefs.getInt(CameraSettingsActivity.HDR, 0) == 1 && !live)
                 status.setText("HDR no disponible con este lente");
-            else if (!live) status.setText("Listo para disparar");
+            else if (raw) status.setText("RAW · DNG del sensor");
+            else if (!live) status.setText(requestedFormat != activePhotoFormat
+                    ? requestedFormat.name() + " no disponible · JPEG" : "Listo para disparar");
         }
     }
 
@@ -1947,11 +2036,11 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private static VideoCapture<Recorder> newVideoCapture(Quality quality, DynamicRange range,
-                                                          int rotation) {
+                                                          int rotation, boolean stabilize) {
         Recorder.Builder recorder = new Recorder.Builder();
         if (quality != null) recorder.setQualitySelector(QualitySelector.from(quality));
         var capture = new VideoCapture.Builder<>(recorder.build())
-                .setTargetRotation(rotation).setDynamicRange(range);
+                .setTargetRotation(rotation).setDynamicRange(range).setVideoStabilizationEnabled(stabilize);
         return capture.build();
     }
 
@@ -2157,6 +2246,11 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private void takePhoto(LiveShot shot) {
+        if (activePhotoFormat == PhotoFormat.RAW) {
+            takeRaw();
+            return;
+        }
+        PhotoFormat format = activePhotoFormat;
         File temporary;
         try {
             temporary = File.createTempFile("capture-", ".jpg", getCacheDir());
@@ -2180,7 +2274,7 @@ public final class CameraActivity extends ComponentActivity {
                     @Override
                     public void onImageSaved(ImageCapture.OutputFileResults result) {
                         storePhoto(temporary, selected, mode, contrast, maxEdge, enhanceNight, backgroundBlur,
-                                photoColor, metadata, shot);
+                                photoColor, metadata, shot, format);
                     }
 
                     @Override
@@ -2194,8 +2288,9 @@ public final class CameraActivity extends ComponentActivity {
 
     private void storePhoto(File source, CaptureFilter selected, Mode mode, float contrast, int maxEdge,
                             boolean enhanceNight, int backgroundBlur, PhotoColor photoColor,
-                            CaptureMetadata metadata, LiveShot shot) {
+                            CaptureMetadata metadata, LiveShot shot, PhotoFormat format) {
         File pending = null;
+        File heif = null;
         try {
             boolean panorama = mode == Mode.PANORAMA;
             pending = panorama ? File.createTempFile("panorama-", ".jpg", getCacheDir())
@@ -2208,7 +2303,20 @@ public final class CameraActivity extends ComponentActivity {
                 runOnUiThread(() -> addPanoramaFrame(frame, selected, metadata));
                 pending = null;
             } else if (shot == null) {
-                library.publish(pending);
+                if (format == PhotoFormat.HEIF) {
+                    heif = library.newPhoto(PhotoFormat.HEIF);
+                    try {
+                        HeifPhoto.encode(pending, heif);
+                    } catch (IOException error) {
+                        Log.w(TAG, "HEIF encoder unavailable; preserving JPEG", error);
+                        library.publish(pending);
+                        runOnUiThread(() -> finishCapture("HEIF no disponible · foto guardada como JPEG"));
+                        return;
+                    }
+                    library.publish(heif);
+                } else {
+                    library.publish(pending);
+                }
                 runOnUiThread(() -> finishCapture(switch (portraitResult) {
                     case NO_PERSON -> "Foto guardada · no se detectó una persona";
                     case UNAVAILABLE -> "Foto guardada · no se pudo aplicar el desenfoque";
@@ -2228,7 +2336,43 @@ public final class CameraActivity extends ComponentActivity {
         } finally {
             source.delete();
             if (pending != null) pending.delete();
+            if (heif != null) heif.delete();
         }
+    }
+
+    private void takeRaw() {
+        File pending;
+        try {
+            pending = library.newPhoto(PhotoFormat.RAW);
+        } catch (IOException error) {
+            photoFailed(null);
+            return;
+        }
+        busy = true;
+        status.setText(R.string.processing);
+        updateControls();
+        imageCapture.takePicture(new ImageCapture.OutputFileOptions.Builder(pending).build(),
+                PHOTO_WORKER, new ImageCapture.OnImageSavedCallback() {
+                    @Override public void onImageSaved(ImageCapture.OutputFileResults result) {
+                        String message = "DNG guardado en Biblioteca";
+                        try {
+                            library.publish(pending);
+                        } catch (IOException error) {
+                            message = "No se pudo guardar el DNG";
+                            Log.w(TAG, message, error);
+                        } finally {
+                            pending.delete();
+                        }
+                        String outcome = message;
+                        runOnUiThread(() -> finishCapture(outcome));
+                    }
+
+                    @Override public void onError(ImageCaptureException error) {
+                        Log.w(TAG, "RAW capture failed", error);
+                        pending.delete();
+                        runOnUiThread(() -> photoFailed(null));
+                    }
+                });
     }
 
     private void photoFailed(LiveShot shot) {
@@ -2455,6 +2599,7 @@ public final class CameraActivity extends ComponentActivity {
 
     @Override
     protected void onDestroy() {
+        if (expandedFilters != null) expandedFilters.dismiss();
         clearPanorama();
         super.onDestroy();
     }

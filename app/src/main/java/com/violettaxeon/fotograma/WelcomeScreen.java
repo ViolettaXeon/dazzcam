@@ -82,7 +82,7 @@ final class WelcomeScreen extends LinearLayout {
         TextView label = CaptureUi.label(getContext(), getContext().getText(resource), size, color);
         label.setGravity(Gravity.START);
         if (heading) {
-            label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            label.setTypeface(android.graphics.Typeface.create(label.getResources().getFont(R.font.roboto_flex), 700, false));
             ViewCompat.setAccessibilityHeading(label, true);
         }
         return label;

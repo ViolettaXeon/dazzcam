@@ -26,9 +26,17 @@ final class PrivateLibrary {
     }
 
     File newCapture(boolean video) throws IOException {
+        return newMedia(video ? "mp4" : PhotoFormat.JPEG.extension);
+    }
+
+    File newPhoto(PhotoFormat format) throws IOException {
+        return newMedia(format.extension);
+    }
+
+    private File newMedia(String extension) throws IOException {
         Files.createDirectories(directory.toPath());
         String name = "Fotograma_" + System.currentTimeMillis() + "_" + UUID.randomUUID();
-        return new File(directory, name + (video ? ".mp4.pending" : ".jpg.pending"));
+        return new File(directory, name + "." + extension + ".pending");
     }
 
     File publish(File pending) throws IOException {
@@ -40,7 +48,8 @@ final class PrivateLibrary {
 
     File[] list() {
         File[] files = directory.listFiles(file -> file.isFile()
-                && (file.getName().endsWith(".jpg")
+                && (file.getName().endsWith(".jpg") || file.getName().endsWith(".heic")
+                || file.getName().endsWith(".dng")
                 || (isVideo(file) && !file.getName().endsWith(".live.mp4"))));
         if (files == null) {
             return new File[0];
@@ -82,18 +91,22 @@ final class PrivateLibrary {
 
     static File liveCompanion(File photo) {
         return new File(photo.getParentFile(), photo.getName().replaceFirst(
-                "\\.jpg(\\.pending)?$", ".live.mp4$1"));
+                "\\.(jpg|heic|dng)(\\.pending)?$", ".live.mp4$2"));
     }
 
     static boolean isVideo(File file) {
         return file.getName().endsWith(".mp4");
     }
 
-    static void export(ContentResolver resolver, File file) throws IOException {
+    static String mime(File file) {
+        return isVideo(file) ? "video/mp4" : PhotoFormat.of(file).mime;
+    }
+
+    static void export(ContentResolver resolver, File file, String displayName) throws IOException {
         boolean video = isVideo(file);
         ContentValues values = new ContentValues();
-        values.put(MediaStore.MediaColumns.DISPLAY_NAME, file.getName());
-        values.put(MediaStore.MediaColumns.MIME_TYPE, video ? "video/mp4" : "image/jpeg");
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime(file));
         values.put(MediaStore.MediaColumns.RELATIVE_PATH,
                 (video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/Fotograma");
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);

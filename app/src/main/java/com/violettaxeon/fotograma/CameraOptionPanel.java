@@ -77,7 +77,7 @@ final class CameraOptionPanel extends LinearLayout {
         header.addView(heading, headingLayout);
         title = CaptureUi.label(context, "", 12, CaptureUi.muted(context));
         title.setGravity(Gravity.START);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setTypeface(android.graphics.Typeface.create(title.getResources().getFont(R.font.roboto_flex), 700, false));
         ViewCompat.setAccessibilityHeading(title, true);
         heading.addView(title);
         value = CaptureUi.label(context, "", compact ? 17 : 24, CaptureUi.text(context));
@@ -164,17 +164,23 @@ final class CameraOptionPanel extends LinearLayout {
         }
     }
 
-    void showPhotoFormats() {
+    void showPhotoFormats(PhotoFormat selected, boolean heif, boolean raw,
+                          java.util.function.Consumer<PhotoFormat> choose) {
         Context context = getContext();
         formatRow.removeAllViews();
-        for (String format : List.of("JPEG", "HEIF", "RAW")) {
-            boolean active = format.equals("JPEG");
-            TextView label = CaptureUi.label(context, format, 13, CaptureUi.text(context));
+        for (PhotoFormat format : PhotoFormat.values()) {
+            boolean active = format == selected;
+            boolean available = switch (format) {
+                case JPEG -> true;
+                case HEIF -> heif;
+                case RAW -> raw;
+            };
+            TextView label = CaptureUi.control(context, format.name(), view -> choose.accept(format));
             label.setSelected(active);
-            label.setEnabled(active);
-            label.setAlpha(active ? 1f : 0.50f);
-            label.setContentDescription(active ? format
-                    : context.getString(R.string.camera_option_unavailable, format));
+            label.setEnabled(available);
+            label.setAlpha(available ? 1f : 0.50f);
+            label.setContentDescription(available ? format.name()
+                    : context.getString(R.string.camera_option_unavailable, format.name()));
             label.setBackground(CaptureUi.materialContainer(context, active, false));
             var item = new LayoutParams(0, dp(40), 1f);
             if (formatRow.getChildCount() > 0) item.setMarginStart(dp(6));

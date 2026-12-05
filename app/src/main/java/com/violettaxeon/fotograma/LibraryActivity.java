@@ -198,7 +198,11 @@ public final class LibraryActivity extends ComponentActivity {
                 Bitmap bitmap = loadPhoto(file);
                 runOnUiThread(() -> {
                     if (!isDestroyed() && photo.isAttachedToWindow()) {
-                        photo.setImageBitmap(bitmap);
+                        if (bitmap != null) photo.setImageBitmap(bitmap);
+                        else {
+                            var unavailable = CaptureUi.label(this, "Vista previa no disponible", 15, CaptureUi.muted(this));
+                            preview.addView(unavailable, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+                        }
                     } else if (bitmap != null) bitmap.recycle();
                 });
             });
@@ -213,7 +217,7 @@ public final class LibraryActivity extends ComponentActivity {
         });
         addAction(actions, R.drawable.library_save, "Guardar en la galería", () -> exportFiles(List.of(file)));
         addAction(actions, R.drawable.library_share, "Compartir", () -> share(file));
-        if (!video) addAction(actions, R.drawable.library_crop, "Recortar", () -> showCrop(file));
+        if (!video && PhotoFormat.of(file) != PhotoFormat.RAW) addAction(actions, R.drawable.library_crop, "Recortar", () -> showCrop(file));
         addAction(actions, R.drawable.library_delete, "Borrar", () -> confirmDelete(List.of(file)));
         screen.addView(actions, new LinearLayout.LayoutParams(-1, -2));
         setContentView(screen);
@@ -232,20 +236,47 @@ public final class LibraryActivity extends ComponentActivity {
     }
 
     private void share(File file) {
-        var uri = FileProvider.getUriForFile(this, getPackageName() + ".library", file);
-        String mime = PrivateLibrary.isVideo(file) ? "video/mp4" : "image/jpeg";
-        Intent send = new Intent(Intent.ACTION_SEND).setType(mime)
-                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        send.setClipData(ClipData.newRawUri(file.getName(), uri));
-        startActivity(Intent.createChooser(send, "Compartir"));
+        working = true;
+        var policy = CaptureMetadata.ExportPolicy.current(this);
+        exports.execute(() -> {
+            try {
+                File shared = policy.prepare(file, new File(getCacheDir(), "shared-photos"));
+                runOnUiThread(() -> {
+                    working = false;
+                    if (isDestroyed() || isFinishing()) return;
+                    var uri = FileProvider.getUriForFile(this, getPackageName() + ".library", shared);
+                    Intent send = new Intent(Intent.ACTION_SEND).setType(PrivateLibrary.mime(shared))
+                            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    send.setClipData(ClipData.newRawUri(file.getName(), uri));
+                    startActivity(Intent.createChooser(send, "Compartir"));
+                });
+            } catch (IOException | RuntimeException error) {
+                Log.w(TAG, "Share preparation failed", error);
+                runOnUiThread(() -> {
+                    working = false;
+                    if (!isDestroyed()) toast(PhotoFormat.of(file) == PhotoFormat.RAW
+                            ? "El DNG requiere conservar los datos de cámara y captura en EXIF."
+                            : "No se pudo preparar la foto para compartir");
+                });
+            }
+        });
     }
 
     private Bitmap loadPhoto(File file) {
         try {
-            return FilmPhoto.readUpright(file, 1600);
+            return loadPhoto(file, 1600);
         } catch (IOException | RuntimeException error) {
             Log.w(TAG, "Photo preview unavailable", error);
             return null;
+        }
+    }
+
+    private static Bitmap loadPhoto(File file, int edge) throws IOException {
+        try {
+            return FilmPhoto.readUpright(file, edge);
+        } catch (IOException error) {
+            if (PhotoFormat.of(file) != PhotoFormat.RAW) throw error;
+            return new ExifInterface(file).getThumbnailBitmap();
         }
     }
 
@@ -328,22 +359,31 @@ public final class LibraryActivity extends ComponentActivity {
     private void exportFiles(List<File> files) {
         if (files.isEmpty()) return;
         working = true;
+        var policy = CaptureMetadata.ExportPolicy.current(this);
         exports.execute(() -> {
             int count = 0;
+            boolean rawFailed = false;
             for (File file : files) {
+                File prepared = file;
                 try {
-                    PrivateLibrary.export(getContentResolver(), file);
+                    prepared = policy.prepare(file, new File(getCacheDir(), "shared-photos"));
+                    PrivateLibrary.export(getContentResolver(), prepared, file.getName());
                     count++;
                 } catch (IOException | RuntimeException error) {
+                    rawFailed |= PhotoFormat.of(file) == PhotoFormat.RAW && (!policy.camera() || !policy.settings());
                     Log.w(TAG, "Export failed", error);
+                } finally {
+                    if (!prepared.equals(file)) prepared.delete();
                 }
             }
             int exported = count;
+            boolean rawNeedsMetadata = rawFailed;
             runOnUiThread(() -> {
                 working = false;
                 if (isDestroyed()) return;
                 toast(exported == 1 && files.size() == 1 ? "Guardado en la galería"
-                        : "Exportados " + exported + " de " + files.size());
+                        : "Exportados " + exported + " de " + files.size()
+                            + (rawNeedsMetadata ? " · El DNG requiere datos de cámara y captura" : ""));
             });
         });
     }
@@ -588,9 +628,11 @@ public final class LibraryActivity extends ComponentActivity {
             setSelected(checked);
             setContentDescription((video ? "Video " : "Foto ") + (position + 1)
                     + (checked ? ", en selección" : ""));
-            badge.setText(checked ? "✓" : "▶");
+            boolean raw = PhotoFormat.of(file) == PhotoFormat.RAW;
+            badge.setText(checked ? "✓" : raw ? "DNG" : "▶");
+            badge.setTextSize(raw && !checked ? 10 : 18);
             badge.setBackground(CaptureUi.materialContainer(LibraryActivity.this, checked, false));
-            badge.setVisibility(checked || video ? View.VISIBLE : View.GONE);
+            badge.setVisibility(checked || video || raw ? View.VISIBLE : View.GONE);
             image.setAlpha(checked ? .65f : 1f);
             bound = file;
             Bitmap cached = thumbnails.get(file);
@@ -607,7 +649,8 @@ public final class LibraryActivity extends ComponentActivity {
             try {
                 Size size = new Size(480, 480);
                 Bitmap bitmap = video ? ThumbnailUtils.createVideoThumbnail(file, size, null)
-                        : FilmPhoto.readUpright(file, 480);
+                        : loadPhoto(file, 480);
+                if (bitmap == null) return;
                 thumbnails.put(file, bitmap);
                 runOnUiThread(() -> {
                     if (!isDestroyed() && file.equals(bound)) {

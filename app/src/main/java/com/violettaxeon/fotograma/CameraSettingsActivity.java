@@ -41,6 +41,10 @@ public final class CameraSettingsActivity extends ComponentActivity {
     static int liveMode(SharedPreferences prefs) {
         return prefs.getInt(LIVE_MODE, prefs.getBoolean("live_photo", false) ? LIVE_ALWAYS : LIVE_OFF);
     }
+    static final String PHOTO_FORMAT = "photo_format";
+    static final String VIDEO_STABILIZATION = "video_stabilization";
+    static final String EXIF_CAMERA = "exif_camera";
+    static final String EXIF_SETTINGS = "exif_settings";
     static final String LOCATION = "capture_location";
 
     static SharedPreferences preferences(Context context) {
@@ -98,13 +102,27 @@ public final class CameraSettingsActivity extends ComponentActivity {
                 draft.getInt(VIDEO_HDR), index -> draft.putInt(VIDEO_HDR, index),
                 "Desactivado", "HLG de 10 bits");
 
+        toggle(video, VIDEO_STABILIZATION, "Estabilización digital", "Se aplica si la cámara la admite.");
+
         LinearLayout guides = section(fields, "Guías del visor");
         choice(guides, "Cuadrícula", "#", "", draft.getInt(GRID),
                 index -> draft.putInt(GRID, index), "Desactivada", "Regla de tercios", "3 × 4", "4 × 4");
         toggle(guides, LEVEL, "Nivelador", "Muestra una guía para alinear el horizonte.");
 
-        LinearLayout metadata = section(fields, "Ubicación");
-        toggle(metadata, LOCATION, "Ubicación aproximada", "Guarda la posición en los metadatos de la foto.");
+        LinearLayout metadata = section(fields, "Datos EXIF");
+        TextView explanation = CaptureUi.label(this,
+                "Elige qué datos conservar al exportar y compartir. La fecha y la hora se mantienen.",
+                14, CaptureUi.muted(this));
+        explanation.setGravity(Gravity.START);
+        explanation.setPadding(dp(14), dp(12), dp(14), dp(10));
+        metadata.addView(explanation);
+        toggle(metadata, LOCATION, "Información GPS", "Ubicación aproximada, si autorizas el acceso.");
+        toggle(metadata, EXIF_CAMERA, "Información de la cámara", "Fabricante, modelo y lente.");
+        toggle(metadata, EXIF_SETTINGS, "Ajustes de captura", "ISO, apertura, obturación, filtro y HDR.");
+        TextView rawInfo = CaptureUi.label(this, "El DNG conserva los datos necesarios para revelar el RAW.", 13, CaptureUi.muted(this));
+        rawInfo.setGravity(Gravity.START);
+        rawInfo.setPadding(dp(14), dp(10), dp(14), dp(12));
+        metadata.addView(rawInfo);
 
         LinearLayout app = section(fields, "Aplicación");
         app.addView(CaptureUi.control(this, "Actualizaciones", view ->
@@ -131,6 +149,9 @@ public final class CameraSettingsActivity extends ComponentActivity {
         values.putInt(GRID, prefs.getInt(GRID, 1));
         values.putBoolean(LEVEL, prefs.getBoolean(LEVEL, false));
         values.putInt(LIVE_MODE, liveMode(prefs));
+        values.putBoolean(VIDEO_STABILIZATION, prefs.getBoolean(VIDEO_STABILIZATION, true));
+        values.putBoolean(EXIF_CAMERA, prefs.getBoolean(EXIF_CAMERA, true));
+        values.putBoolean(EXIF_SETTINGS, prefs.getBoolean(EXIF_SETTINGS, true));
         values.putBoolean(LOCATION, prefs.getBoolean(LOCATION, false));
         return values;
     }
@@ -144,6 +165,9 @@ public final class CameraSettingsActivity extends ComponentActivity {
                 .putInt(GRID, draft.getInt(GRID))
                 .putBoolean(LEVEL, draft.getBoolean(LEVEL))
                 .putInt(LIVE_MODE, draft.getInt(LIVE_MODE))
+                .putBoolean(VIDEO_STABILIZATION, draft.getBoolean(VIDEO_STABILIZATION, true))
+                .putBoolean(EXIF_CAMERA, draft.getBoolean(EXIF_CAMERA, true))
+                .putBoolean(EXIF_SETTINGS, draft.getBoolean(EXIF_SETTINGS, true))
                 .putBoolean(LOCATION, draft.getBoolean(LOCATION))
                 .apply();
         setResult(RESULT_OK);
@@ -158,7 +182,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         TextView title = CaptureUi.label(this, "Configuración", 23, CaptureUi.text(this));
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setTypeface(android.graphics.Typeface.create(title.getResources().getFont(R.font.roboto_flex), 700, false));
         title.setGravity(Gravity.START);
         ViewCompat.setAccessibilityHeading(title, true);
         var titleLayout = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -176,7 +200,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
 
     private LinearLayout section(LinearLayout parent, String name) {
         TextView label = CaptureUi.label(this, name, 14, CaptureUi.accent(this));
-        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        label.setTypeface(android.graphics.Typeface.create(label.getResources().getFont(R.font.roboto_flex), 700, false));
         label.setGravity(Gravity.START);
         label.setPadding(dp(6), dp(17), dp(6), dp(7));
         ViewCompat.setAccessibilityHeading(label, true);
@@ -231,26 +255,54 @@ public final class CameraSettingsActivity extends ComponentActivity {
         update.run();
         row.setFocusable(true);
         CaptureUi.pressMotion(row);
-        row.setOnClickListener(view -> CaptureUi.showMaterialDialog(new AlertDialog.Builder(this, R.style.ExpressiveDialogTheme)
-                .setSingleChoiceItems(options, (int) row.getTag(), (dialog, index) -> {
-                    row.setTag(index);
-                    change.accept(index);
-                    update.run();
-                    dialog.dismiss();
-                }), name));
+        row.setOnClickListener(view -> showChoices(row, options, (int) row.getTag(), index -> {
+            row.setTag(index);
+            change.accept(index);
+            update.run();
+        }));
         card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void showChoices(View anchor, String[] options, int selected, IntConsumer choose) {
+        var entries = new LinearLayout(this);
+        entries.setOrientation(LinearLayout.VERTICAL);
+        entries.setPadding(dp(6), dp(6), dp(6), dp(6));
+        var scroll = new ScrollView(this);
+        scroll.addView(entries);
+        int width = Math.min(anchor.getWidth(), dp(340));
+        var popup = new android.widget.PopupWindow(scroll, width, -2, true);
+        popup.setBackgroundDrawable(CaptureUi.materialContainer(this, false, true));
+        popup.setElevation(dp(8));
+        popup.setOutsideTouchable(true);
+        for (int i = 0; i < options.length; i++) {
+            final int index = i;
+            TextView item = CaptureUi.control(this, (i == selected ? "✓     " : "      ") + options[i], view -> {
+                choose.accept(index);
+                popup.dismiss();
+            });
+            item.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            item.setSelected(i == selected);
+            item.setContentDescription(options[i]);
+            item.setPadding(dp(14), 0, dp(14), 0);
+            item.setBackground(new RippleDrawable(ColorStateList.valueOf(CaptureUi.withAlpha(CaptureUi.accent(this), 0x28)),
+                    CaptureUi.rounded(this, i == selected ? CaptureUi.selected(this) : CaptureUi.surface(this),
+                            Color.TRANSPARENT, 16), null));
+            entries.addView(item, new LinearLayout.LayoutParams(-1, dp(52)));
+        }
+        popup.showAsDropDown(anchor, 0, dp(4), Gravity.END);
     }
 
     private void toggle(LinearLayout card, String key, String name, String description) {
         addDivider(card);
-        Switch control = new Switch(this);
+        var control = new com.google.android.material.materialswitch.MaterialSwitch(this);
         control.setText(rowText(name, description));
         control.setTextColor(CaptureUi.text(this));
         control.setTextSize(15);
         control.setSwitchPadding(dp(14));
         control.setPadding(dp(14), dp(11), dp(14), dp(11));
         control.setMinHeight(dp(62));
-        control.setChecked(draft.getBoolean(key));
+        control.setChecked(draft.getBoolean(key, key.equals(EXIF_CAMERA) || key.equals(EXIF_SETTINGS)
+                || key.equals(VIDEO_STABILIZATION)));
         control.setOnCheckedChangeListener((button, checked) -> draft.putBoolean(key, checked));
         card.addView(control, new LinearLayout.LayoutParams(-1, -2));
     }

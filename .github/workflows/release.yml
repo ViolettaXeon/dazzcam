@@ -44,6 +44,7 @@ jobs:
           : "${ANDROID_KEYSTORE_PASSWORD:?Falta ANDROID_KEYSTORE_PASSWORD}"
           : "${ANDROID_KEY_ALIAS:?Falta ANDROID_KEY_ALIAS}"
           : "${ANDROID_KEY_PASSWORD:?Falta ANDROID_KEY_PASSWORD}"
+          export FOTOGRAMA_CHANNEL="${GITHUB_REF_NAME%%-*}"
           export FOTOGRAMA_KEYSTORE="$(mktemp)"
           trap 'rm -f "$FOTOGRAMA_KEYSTORE"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$FOTOGRAMA_KEYSTORE"

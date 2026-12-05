@@ -35,10 +35,18 @@ public final class UpdatesActivity extends ComponentActivity {
     private TextView badge;
     private MaterialButton check, notes, download;
     private UpdateFeed.Release available;
+    private boolean downloading;
+    private long attemptedCode;
+    private final androidx.activity.result.ActivityResultLauncher<Intent> installPermission =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (getPackageManager().canRequestPackageInstalls()) download();
+                else toast("Android requiere permitir instalaciones desde Fotograma");
+            });
     private int requestId;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) attemptedCode = state.getLong("attempted");
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         var screen = column();
         screen.setBackgroundColor(CaptureUi.base(this));
@@ -116,7 +124,7 @@ public final class UpdatesActivity extends ComponentActivity {
 
     private void search() {
         var channel = UpdateFeed.channel(this);
-        badge.setText(channel.label);
+        badge.setText(BuildConfig.UPDATE_CHANNEL);
         available = null;
         latest.setText("Buscando en " + channel.id + "…");
         notes.setEnabled(false);
@@ -141,6 +149,10 @@ public final class UpdatesActivity extends ComponentActivity {
                             ? "\nTienes la última versión" : "\nTu versión instalada es más reciente"));
                     notes.setEnabled(true);
                     download.setVisibility(newer ? View.VISIBLE : View.GONE);
+                    if (newer && attemptedCode != release.code()) {
+                        attemptedCode = release.code();
+                        download();
+                    }
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
@@ -153,12 +165,49 @@ public final class UpdatesActivity extends ComponentActivity {
     }
 
     private void download() {
-        if (available == null) return;
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(available.download())));
-        } catch (ActivityNotFoundException error) {
-            toast("No hay una app para abrir la descarga");
+        var release = available;
+        if (release == null || downloading) return;
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            try {
+                installPermission.launch(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException error) {
+                toast("Android no permite habilitar el instalador en este dispositivo");
+            }
+            return;
         }
+        downloading = true;
+        download.setEnabled(false);
+        check.setEnabled(false);
+        int id = requestId;
+        latest.setText("Descargando Fotograma " + release.version() + "…");
+        requests.execute(() -> {
+            java.io.File apk = null;
+            String issue = null;
+            try {
+                apk = UpdateInstaller.download(this, release);
+            } catch (Exception error) {
+                android.util.Log.w("Fotograma", "Download or APK verification failed", error);
+                issue = "No se pudo descargar o verificar la actualización.";
+            }
+            var result = apk;
+            var failure = issue;
+            runOnUiThread(() -> {
+                downloading = false;
+                if (isDestroyed()) return;
+                download.setEnabled(true);
+                check.setEnabled(true);
+                if (id != requestId) return;
+                latest.setText(failure == null ? "Fotograma " + release.version() + " listo para instalar" : failure);
+                if (result != null) {
+                    try {
+                        startActivity(UpdateInstaller.intent(this, result));
+                    } catch (ActivityNotFoundException | SecurityException error) {
+                        toast("No se pudo abrir el instalador de Android");
+                    }
+                }
+            });
+        });
     }
 
     private void setNotifications(boolean enable) {
@@ -186,7 +235,7 @@ public final class UpdatesActivity extends ComponentActivity {
     private TextView text(LinearLayout parent, String label, int size, boolean heading) {
         var text = CaptureUi.label(this, label, size, heading ? CaptureUi.text(this) : CaptureUi.muted(this));
         text.setGravity(Gravity.START);
-        if (heading) text.setTypeface(null, android.graphics.Typeface.BOLD);
+        if (heading) text.setTypeface(android.graphics.Typeface.create(getResources().getFont(R.font.roboto_flex), 700, false));
         var layout = new LinearLayout.LayoutParams(-1, -2);
         layout.bottomMargin = dp(6);
         parent.addView(text, layout);
@@ -214,6 +263,11 @@ public final class UpdatesActivity extends ComponentActivity {
 
     private int dp(int units) { return CaptureUi.dp(this, units); }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putLong("attempted", attemptedCode);
+    }
 
     @Override protected void onDestroy() {
         requests.shutdownNow();
