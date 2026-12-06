@@ -23,6 +23,8 @@ final class VideoMotion implements SensorEventListener {
     private long wallStart;
     private long videoStart;
     private long lastGyro;
+    private long lastVertical;
+    private boolean useGyro;
     private long lastSample;
     private float roll;
     private float reference;
@@ -41,22 +43,18 @@ final class VideoMotion implements SensorEventListener {
     }
 
     static boolean supported(Context context) {
-        return new VideoMotion(context, false).hasSensors();
+        return new VideoMotion(context, false).vertical != null;
     }
 
     static VideoMotion start(Context context, boolean front) {
         var motion = new VideoMotion(context, front);
-        if (motion.hasSensors()
-                && motion.sensors.registerListener(motion, motion.gyro, SensorManager.SENSOR_DELAY_GAME)
-                && motion.sensors.registerListener(motion, motion.vertical, SensorManager.SENSOR_DELAY_GAME)) {
-            return motion;
+        if (motion.vertical == null
+                || !motion.sensors.registerListener(motion, motion.vertical, SensorManager.SENSOR_DELAY_GAME)) {
+            return null;
         }
-        motion.close();
-        return null;
-    }
-
-    private boolean hasSensors() {
-        return gyro != null && vertical != null;
+        motion.useGyro = motion.gyro != null
+                && motion.sensors.registerListener(motion, motion.gyro, SensorManager.SENSOR_DELAY_GAME);
+        return motion;
     }
 
     void resume(long elapsedVideoNanos) {
@@ -89,7 +87,7 @@ final class VideoMotion implements SensorEventListener {
 
     @Override public void onSensorChanged(SensorEvent event) {
         if (event.sensor.getType() != Sensor.TYPE_GYROSCOPE) {
-            updateVertical(event.values, event.sensor.getType() == Sensor.TYPE_ACCELEROMETER);
+            updateVertical(event.timestamp, event.values, event.sensor.getType() == Sensor.TYPE_ACCELEROMETER);
             return;
         }
 
@@ -99,6 +97,10 @@ final class VideoMotion implements SensorEventListener {
         if (!anchored || dt <= 0f || dt > .2f) return;
 
         roll += event.values[2] * dt;
+        trackCorrection(timestamp, dt);
+    }
+
+    private void trackCorrection(long timestamp, float dt) {
         // Follow deliberate slow turns and remove brief lateral shake.
         reference += (roll - reference) * (1f - (float) Math.exp(-dt / .35f));
         if (wallStart == 0 || timestamp < wallStart || timestamp - lastSample < SAMPLE_INTERVAL_NS) return;
@@ -115,18 +117,36 @@ final class VideoMotion implements SensorEventListener {
         }
     }
 
-    private void updateVertical(float[] values, boolean accelerometer) {
+    private void updateVertical(long timestamp, float[] values, boolean accelerometer) {
         float x = values[0], y = values[1], z = values[2];
-        if (Math.hypot(x, y) < 3f) return;
-        if (accelerometer && Math.abs(Math.sqrt(x * x + y * y + z * z) - SensorManager.GRAVITY_EARTH) > 1.5f) return;
+        boolean reliable = Math.hypot(x, y) >= 3f && (!accelerometer
+                || Math.abs(Math.sqrt(x * x + y * y + z * z) - SensorManager.GRAVITY_EARTH) <= 1.5f);
+        if (!reliable) {
+            if (!useGyro && anchored && timestamp - lastVertical > 200_000_000L) {
+                anchored = false;
+                if (wallStart != 0 && timestamp >= wallStart) {
+                    append(new Sample((videoStart + timestamp - wallStart) / 1000, 0f));
+                }
+            }
+            return;
+        }
+
         float measured = (float) Math.atan2(x, y);
-        if (anchored) {
-            float error = (float) Math.IEEEremainder(measured - roll, 2 * Math.PI);
-            float adjustment = error * (accelerometer ? .015f : .03f);
-            roll += adjustment;
-        } else {
+        float dt = (timestamp - lastVertical) * 1e-9f;
+        lastVertical = timestamp;
+        if (!anchored || (!useGyro && dt > .2f)) {
             roll = reference = measured;
             anchored = true;
+        } else {
+            float error = (float) Math.IEEEremainder(measured - roll, 2 * Math.PI);
+            if (useGyro) {
+                roll += error * (accelerometer ? .015f : .03f);
+            } else if (dt > 0f) {
+                // Smooth linear acceleration before using the measured angle on devices without gyro.
+                float response = accelerometer ? .09f : .045f;
+                roll += error * (1f - (float) Math.exp(-dt / response));
+                trackCorrection(timestamp, dt);
+            }
         }
     }
 
