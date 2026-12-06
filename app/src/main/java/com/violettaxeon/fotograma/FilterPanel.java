@@ -228,8 +228,8 @@ final class FilterPanel extends LinearLayout {
         boolean matchesSection = label.toLowerCase(java.util.Locale.ROOT).contains(query);
         CaptureFilter[] filters = java.util.Arrays.stream(CaptureFilter.values())
                 .filter(filter -> shared ? filter.look != null
-                        : filter.look == null && (!video || filter == CaptureFilter.ORIGINAL))
-                .filter(filter -> matchesSection || filter.label.contains(query))
+                        : filter.look == null && (video ? filter.supportsVideo() : !filter.videoOnly))
+                .filter(filter -> matchesSection || filter.label.toLowerCase(java.util.Locale.ROOT).contains(query))
                 .toArray(CaptureFilter[]::new);
         if (filters.length == 0) return;
 

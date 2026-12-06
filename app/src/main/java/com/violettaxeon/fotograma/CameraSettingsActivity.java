@@ -102,7 +102,7 @@ public final class CameraSettingsActivity extends ComponentActivity {
                 draft.getInt(VIDEO_HDR), index -> draft.putInt(VIDEO_HDR, index),
                 "Desactivado", "HLG de 10 bits");
 
-        toggle(video, VIDEO_STABILIZATION, "Estabilización digital", "Se aplica si la cámara la admite.");
+        toggle(video, VIDEO_STABILIZATION, "Estabilización digital", "Usa la cámara compatible o corrige la inclinación con sensores al guardar.");
 
         LinearLayout guides = section(fields, "Guías del visor");
         choice(guides, "Cuadrícula", "#", "", draft.getInt(GRID),

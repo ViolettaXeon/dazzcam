@@ -128,7 +128,7 @@ public final class CameraActivity extends ComponentActivity {
     private CameraOptionPanel proScale;
     private ProControls.Control selectedProControl;
     private PhotoColor previewColor = PhotoColor.NEUTRAL;
-    private FilmLook previewLook;
+    private CaptureFilter previewFilter;
     private final java.util.EnumMap<ProControls.Control, TextView> proButtons =
             new java.util.EnumMap<>(ProControls.Control.class);
     private final androidx.activity.OnBackPressedCallback proBack =
@@ -163,7 +163,9 @@ public final class CameraActivity extends ComponentActivity {
     private boolean hdrAvailable;
     private boolean hdrActive;
     private boolean hdrExtensionActive;
+    private boolean videoStabilizationAvailable;
     private boolean videoStabilizationRequested;
+    private boolean videoSensorStabilization;
     private boolean videoHdrAvailable;
     private boolean videoHdrActive;
     private boolean hardwarePortrait;
@@ -193,6 +195,7 @@ public final class CameraActivity extends ComponentActivity {
     private final java.util.ArrayList<File> panoramaFrames = new java.util.ArrayList<>();
     private Recording recording;
     private CaptureFilter filter = CaptureFilter.ORIGINAL;
+    private CaptureFilter videoOnlyFilter;
     private boolean opening;
     private boolean front;
     private boolean busy;
@@ -222,6 +225,8 @@ public final class CameraActivity extends ComponentActivity {
         }
         var preferences = getPreferences(MODE_PRIVATE);
         filter = CaptureFilter.fromName(preferences.getString("filter", null));
+        CaptureFilter savedVideoFilter = CaptureFilter.fromName(preferences.getString("video_filter", null));
+        if (savedVideoFilter.videoOnly) videoOnlyFilter = savedVideoFilter;
         if (preferences.getBoolean(WELCOME_SEEN, false)) {
             startCameraScreen(state == null);
         } else {
@@ -319,6 +324,13 @@ public final class CameraActivity extends ComponentActivity {
 
         viewfinder = new PreviewView(this);
         viewfinder.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
+        viewfinder.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (previewFilter != null && previewFilter.videoOnly
+                    && (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)) {
+                previewFilter = null;
+                updateColorPreview();
+            }
+        });
         viewfinder.setScaleType(PreviewView.ScaleType.FILL_CENTER);
         frame.addView(viewfinder, new FrameLayout.LayoutParams(-1, -1));
         selfieFlash = new SelfieFlash(getWindow());
@@ -498,7 +510,8 @@ public final class CameraActivity extends ComponentActivity {
         shell.addView(optionSurface, optionLayout);
         videoQualityPanel = new VideoQualityPanel(this, this::backFromControls,
                 value -> setVideoOption(CameraSettingsActivity.VIDEO_HDR, value),
-                this::setVideoResolution, value -> setVideoOption(CameraSettingsActivity.VIDEO_FPS, value));
+                this::setVideoResolution, value -> setVideoOption(CameraSettingsActivity.VIDEO_FPS, value),
+                this::setVideoStabilization);
         videoQualitySurface = new CameraPanelSurface(this, videoQualityPanel, false);
         var videoLayout = new LinearLayout.LayoutParams(optionWidth, -2);
         videoLayout.gravity = Gravity.CENTER_HORIZONTAL;
@@ -607,16 +620,22 @@ public final class CameraActivity extends ComponentActivity {
 
     private void updateColorPreview() {
         PhotoColor next = captureMode == Mode.PRO ? pro.photoColor : PhotoColor.NEUTRAL;
-        FilmLook look = activePhotoFormat == PhotoFormat.RAW ? null : activeFilter().look;
-        if (next.equals(previewColor) && look == previewLook) return;
+        CaptureFilter active = activeFilter();
+        boolean showFilter = active.videoOnly || (activePhotoFormat != PhotoFormat.RAW && active.look != null);
+        CaptureFilter preview = showFilter ? active : CaptureFilter.ORIGINAL;
+        if (next.equals(previewColor) && preview == previewFilter) return;
         previewColor = next;
-        previewLook = look;
+        previewFilter = preview;
         if (Build.VERSION.SDK_INT >= 31) {
             var color = next.equals(PhotoColor.NEUTRAL) ? null
                     : android.graphics.RenderEffect.createColorFilterEffect(
                             new android.graphics.ColorMatrixColorFilter(next.matrix()));
-            if (look != null) {
-                var effect = android.graphics.RenderEffect.createColorFilterEffect(look.colorFilter());
+            if (Build.VERSION.SDK_INT >= 33 && preview.videoOnly
+                    && viewfinder.getWidth() > 0 && viewfinder.getHeight() > 0) {
+                color = VideoRecipePreview.effect(preview.recipe, viewfinder.getWidth(), viewfinder.getHeight());
+            }
+            if (preview.look != null) {
+                var effect = android.graphics.RenderEffect.createColorFilterEffect(preview.look.colorFilter());
                 color = color == null ? effect : android.graphics.RenderEffect.createChainEffect(effect, color);
             }
             viewfinder.setRenderEffect(color);
@@ -696,7 +715,7 @@ public final class CameraActivity extends ComponentActivity {
         updateModeAction(canChange);
         updateQuickPanel(canChange);
         updateProStrip(ready && canChange);
-        if (videoQualitySurface.getVisibility() == View.VISIBLE && (canChange || opening)) {
+        if (videoQualitySurface.getVisibility() == View.VISIBLE) {
             updateVideoQualityPanel(canChange);
         } else if (filterPanel.getVisibility() == View.VISIBLE && (canChange || opening)) {
             filterPanel.update(activeFilter(), canChange);
@@ -1289,12 +1308,21 @@ public final class CameraActivity extends ComponentActivity {
 
     private void updateVideoQualityPanel(boolean enabled) {
         videoQualityPanel.update(enabled, videoHdrAvailable, videoHdrActive,
-                videoSizes, activeVideoSize, videoRates, activeVideoFps);
+                videoSizes, activeVideoSize, videoRates, activeVideoFps,
+                videoStabilizationAvailable, videoCapture != null
+                        && (videoCapture.isVideoStabilizationEnabled() || videoSensorStabilization));
     }
 
     private void setVideoOption(String key, int value) {
         if (!isVideoMode() || !canChangeModes()) return;
         CameraSettingsActivity.preferences(this).edit().putInt(key, value).apply();
+        refreshCamera();
+    }
+
+    private void setVideoStabilization(boolean enabled) {
+        if (!isVideoMode() || !canChangeModes() || !videoStabilizationAvailable) return;
+        CameraSettingsActivity.preferences(this).edit()
+                .putBoolean(CameraSettingsActivity.VIDEO_STABILIZATION, enabled).apply();
         refreshCamera();
     }
 
@@ -1863,14 +1891,27 @@ public final class CameraActivity extends ComponentActivity {
     }
 
     private CaptureFilter activeFilter() {
-        return isVideoMode() && filter.look == null ? CaptureFilter.ORIGINAL : filter;
+        if (!isVideoMode()) return filter;
+        if (videoOnlyFilter != null) return videoOnlyFilter;
+        return filter.supportsVideo() ? filter : CaptureFilter.ORIGINAL;
     }
 
     private void chooseFilter(CaptureFilter choice) {
         if (!canChangeModes()) return;
-        filter = choice;
-        getPreferences(MODE_PRIVATE).edit().putString("filter", filter.name()).apply();
-        status.setText(filter == CaptureFilter.ORIGINAL ? "Color original" : "Estilo · " + filter.label);
+        var settings = getPreferences(MODE_PRIVATE).edit();
+        if (choice.videoOnly) {
+            videoOnlyFilter = choice;
+            settings.putString("video_filter", choice.name());
+        } else {
+            if (isVideoMode()) {
+                videoOnlyFilter = null;
+                settings.remove("video_filter");
+            }
+            filter = choice;
+            settings.putString("filter", choice.name());
+        }
+        settings.apply();
+        status.setText(choice == CaptureFilter.ORIGINAL ? "Color original" : "Estilo · " + choice.label);
         updateControls();
     }
 
@@ -1995,7 +2036,9 @@ public final class CameraActivity extends ComponentActivity {
 
     private void bindCamera(boolean allowExtensions, boolean allowPhotoHdr, boolean allowRaw, boolean allowStabilization) throws Exception {
         activePhotoFormat = PhotoFormat.JPEG;
+        videoStabilizationAvailable = false;
         videoStabilizationRequested = false;
+        videoSensorStabilization = false;
         hardwareNight = false;
         hardwarePortrait = false;
         hdrActive = false;
@@ -2069,8 +2112,11 @@ public final class CameraActivity extends ComponentActivity {
                     }
                 }
             }
-            videoStabilizationRequested = allowStabilization && videoCapabilities.isStabilizationSupported()
-                    && prefs.getBoolean(CameraSettingsActivity.VIDEO_STABILIZATION, true);
+            boolean nativeStabilization = allowStabilization && videoCapabilities.isStabilizationSupported();
+            boolean sensorStabilization = VideoMotion.supported(this);
+            boolean stabilize = prefs.getBoolean(CameraSettingsActivity.VIDEO_STABILIZATION, true);
+            videoStabilizationAvailable = nativeStabilization || sensorStabilization;
+            videoStabilizationRequested = nativeStabilization && stabilize;
             var automatic = newVideoCapture(quality, range, rotation, videoStabilizationRequested);
             SessionConfig automaticSession = videoSession(preview, automatic, viewport, null);
             videoRates = videoFrameRates(cameraInfo, automaticSession);
@@ -2112,8 +2158,10 @@ public final class CameraActivity extends ComponentActivity {
             }
             String videoRange = videoHdrActive ? "HDR HLG" : "SDR";
             String speed = activeVideoFps > 0 ? activeVideoFps + " FPS" : "FPS automáticos";
+            videoSensorStabilization = stabilize && sensorStabilization && !capture.isVideoStabilizationEnabled();
             status.setText(videoRange + " · " + activeVideoQuality + " · " + speed
-                    + (capture.isVideoStabilizationEnabled() ? " · Estabilizado" : ""));
+                    + (capture.isVideoStabilizationEnabled() ? " · Estabilizado"
+                    : videoSensorStabilization ? " · Estabilización al guardar" : ""));
             videoCapture = capture;
         } else {
             var imageBuilder = new ImageCapture.Builder()
@@ -2628,6 +2676,7 @@ public final class CameraActivity extends ComponentActivity {
 
     private void recordVideo(boolean audio) {
         File pending = null;
+        VideoMotion activeMotion = null;
         try {
             pending = library.newCapture(true);
             File target = pending;
@@ -2641,13 +2690,26 @@ public final class CameraActivity extends ComponentActivity {
             if (withAudio) {
                 prepared = prepared.withAudioEnabled();
             }
+            activeMotion = videoSensorStabilization ? VideoMotion.start(getApplicationContext(), front) : null;
+            VideoMotion motion = activeMotion;
             recording = prepared.start(ContextCompat.getMainExecutor(this), event -> {
+                if (motion != null) {
+                    long duration = event.getRecordingStats().getRecordedDurationNanos();
+                    if (event instanceof VideoRecordEvent.Start || event instanceof VideoRecordEvent.Resume) {
+                        motion.resume(duration);
+                    } else if (event instanceof VideoRecordEvent.Pause) {
+                        motion.pause(duration);
+                    }
+                }
                 if (event instanceof VideoRecordEvent.Pause || event instanceof VideoRecordEvent.Resume) {
                     recordingPaused = event instanceof VideoRecordEvent.Pause;
                     pausePending = false;
                     if (!busy) status.setText(recordingPaused ? "Grabación pausada" : "Grabando…");
                     updateControls();
                 } else if (event instanceof VideoRecordEvent.Finalize result) {
+                    var roll = motion == null ? null
+                            : new VideoRollEffect(motion.finish(result.getRecordingStats().getRecordedDurationNanos()));
+                    if (roll != null && !roll.hasCorrection()) roll = null;
                     recording = null;
                     recordingPaused = false;
                     pausePending = false;
@@ -2658,21 +2720,22 @@ public final class CameraActivity extends ComponentActivity {
                         Log.w(TAG, "Recording failed: " + result.getError(), result.getCause());
                         target.delete();
                         finishCapture("No se pudo guardar el video");
-                    } else if (selected.look == null) {
+                    } else if (selected == CaptureFilter.ORIGINAL && roll == null) {
                         publishVideo(target, selected, hdr, "Video guardado en Biblioteca");
                     } else {
                         busy = true;
                         if (!isDestroyed()) {
-                            status.setText("Aplicando " + selected.label + "…");
+                            status.setText(roll != null ? "Estabilizando video…" : "Aplicando " + selected.label + "…");
                             updateControls();
                         }
-                        gradeVideo(target, selected, hdr, withAudio, location);
+                        processVideo(target, selected, roll, hdr, withAudio, location);
                     }
                 }
             });
             status.setText(withAudio ? "Grabando…" : "Grabando sin audio…");
             updateControls();
         } catch (IOException | RuntimeException error) {
+            if (activeMotion != null) activeMotion.close();
             if (pending != null) {
                 pending.delete();
             }
@@ -2681,19 +2744,25 @@ public final class CameraActivity extends ComponentActivity {
         }
     }
 
-    private void gradeVideo(File original, CaptureFilter selected, boolean hdr, boolean audio, Location location) {
+    private void processVideo(File original, CaptureFilter selected, VideoRollEffect roll,
+                              boolean hdr, boolean audio, Location location) {
         File graded = new File(original.getParentFile(),
                 original.getName().replace(".mp4.pending", "-graded.mp4.pending"));
-        FilmVideo.export(getApplicationContext(), original, graded, selected.look, hdr, audio, location, error -> {
+        FilmVideo.export(getApplicationContext(), original, graded, selected, roll, hdr, audio, location, error -> {
             if (error == null && graded.length() > 0
-                    && publishVideoFile(graded, selected, false)) {
+                    && publishVideoFile(graded, selected, hdr && selected == CaptureFilter.ORIGINAL)) {
                 original.delete();
-                finishCapture("Video guardado · " + selected.label);
+                finishCapture(selected == CaptureFilter.ORIGINAL ? "Video estabilizado guardado"
+                        : "Video guardado · " + selected.label);
             } else {
-                if (error != null) Log.w(TAG, "Video filter export failed", error);
+                if (error != null) Log.w(TAG, "Video processing failed", error);
                 graded.delete();
-                publishVideo(original, CaptureFilter.ORIGINAL, hdr,
-                        "No se pudo aplicar el filtro · video original guardado");
+                if (roll != null && selected != CaptureFilter.ORIGINAL) {
+                    processVideo(original, selected, null, hdr, audio, location);
+                } else {
+                    publishVideo(original, CaptureFilter.ORIGINAL, hdr,
+                            "No se pudo procesar el video · original guardado");
+                }
             }
         });
     }

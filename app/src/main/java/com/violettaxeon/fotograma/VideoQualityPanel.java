@@ -9,8 +9,11 @@ import android.widget.TextView;
 import androidx.camera.video.Quality;
 import androidx.core.view.ViewCompat;
 
+import com.google.android.material.materialswitch.MaterialSwitch;
+
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 final class VideoQualityPanel extends LinearLayout {
@@ -31,10 +34,11 @@ final class VideoQualityPanel extends LinearLayout {
     private final TextView[] dynamicRange;
     private final TextView[] resolutions;
     private final TextView[] frameRates;
+    private final MaterialSwitch stabilization;
     private final TextView status;
 
     VideoQualityPanel(Context context, Runnable back, IntConsumer hdr, IntConsumer resolution,
-                      IntConsumer rate) {
+                      IntConsumer rate, Consumer<Boolean> toggleStabilization) {
         super(context);
         setOrientation(VERTICAL);
         setPadding(dp(10), dp(5), dp(10), dp(8));
@@ -64,6 +68,15 @@ final class VideoQualityPanel extends LinearLayout {
                 "30",
                 "60"),
                 index -> rate.accept(FRAME_RATES.get(index)));
+        stabilization = new MaterialSwitch(context);
+        stabilization.setText("Estabilización digital");
+        stabilization.setTextColor(CaptureUi.text(context));
+        stabilization.setTextSize(14);
+        stabilization.setPadding(dp(4), 0, dp(4), 0);
+        stabilization.setMinHeight(dp(48));
+        stabilization.setOnClickListener(view -> toggleStabilization.accept(stabilization.isChecked()));
+        addView(stabilization, new LayoutParams(-1, -2));
+
         status = CaptureUi.label(context, "", 11, CaptureUi.muted(context));
         status.setGravity(Gravity.START);
         status.setPadding(dp(4), dp(3), dp(4), 0);
@@ -72,7 +85,7 @@ final class VideoQualityPanel extends LinearLayout {
     }
 
     void update(boolean enabled, boolean hdrSupported, boolean hdr, Set<Quality> sizes, Quality size,
-                Set<Integer> rates, int rate) {
+                Set<Integer> rates, int rate, boolean stabilizationSupported, boolean stabilized) {
         style(dynamicRange[0], enabled, true, !hdr);
         style(dynamicRange[1], enabled, hdrSupported, hdr);
         Resolution[] values = Resolution.values();
@@ -83,6 +96,11 @@ final class VideoQualityPanel extends LinearLayout {
             int fps = FRAME_RATES.get(i);
             style(frameRates[i], enabled, rates.contains(fps), fps == rate);
         }
+        stabilization.setChecked(stabilized);
+        stabilization.setEnabled(enabled && stabilizationSupported);
+        stabilization.setAlpha(enabled && stabilizationSupported ? 1f : 0.45f);
+        ViewCompat.setStateDescription(stabilization, stabilizationSupported ? null : "No disponible");
+
         status.setText(enabled ? (rate > 0 ? "" : "FPS automáticos con esta configuración.")
                 : "Ajustando cámara…");
         status.setVisibility(status.length() == 0 ? GONE : VISIBLE);

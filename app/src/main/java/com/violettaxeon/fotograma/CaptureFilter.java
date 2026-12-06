@@ -26,17 +26,32 @@ enum CaptureFilter {
     BREAKING_DAWN_2("breaking dawn 2", R.drawable.filter_icon_breaking_dawn_2, new FilterRecipe(-8, 14, -11, -12, 29, 2, 23, 8, 1, 9, 47, 0, 16, 0, 17)),
 
     PARADISE("paradise", R.drawable.filter_icon_paradise, FilmLook.PARADISE),
-    LUST_FOR_LIFE("lust for life", R.drawable.filter_icon_lust_for_life, FilmLook.LUST_FOR_LIFE);
+    LUST_FOR_LIFE("lust for life", R.drawable.filter_icon_lust_for_life, FilmLook.LUST_FOR_LIFE),
+
+    CHERRY_COCA_COLA("Cherry Coca-Cola",
+            new FilterRecipe(-100, 55, -100, 15, 30, -60, -40, -10, 50, 45, 100, 0, 100, 100, 0)),
+    LOW_EXPOSURE("Low Exposure",
+            new FilterRecipe(-68, 31, -100, 21, 12, -30, -33, -24, 100, 29, 24, 25, 78, 0, 36));
 
     final String label;
     final int icon;
     final FilterRecipe recipe;
     final FilmLook look;
+    final boolean videoOnly;
 
     CaptureFilter(String label, int icon, FilterRecipe recipe) {
+        this(label, icon, recipe, false);
+    }
+
+    CaptureFilter(String label, FilterRecipe recipe) {
+        this(label, 0, recipe, true);
+    }
+
+    private CaptureFilter(String label, int icon, FilterRecipe recipe, boolean videoOnly) {
         this.label = label;
         this.icon = icon;
         this.recipe = recipe;
+        this.videoOnly = videoOnly;
         this.look = null;
     }
 
@@ -45,6 +60,11 @@ enum CaptureFilter {
         this.icon = icon;
         this.recipe = null;
         this.look = look;
+        this.videoOnly = false;
+    }
+
+    boolean supportsVideo() {
+        return this == ORIGINAL || videoOnly || look != null;
     }
 
     static CaptureFilter fromName(String name) {

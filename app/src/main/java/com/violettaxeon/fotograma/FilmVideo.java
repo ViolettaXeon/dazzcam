@@ -4,6 +4,7 @@ import android.content.Context;
 import android.location.Location;
 import android.net.Uri;
 
+import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.container.Mp4LocationData;
@@ -19,6 +20,7 @@ import androidx.media3.transformer.InAppMp4Muxer;
 import androidx.media3.transformer.Transformer;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -26,17 +28,27 @@ import java.util.function.Consumer;
 final class FilmVideo {
     private FilmVideo() {}
 
-    static void export(Context context, File source, File destination, FilmLook look, boolean hdr,
-                       boolean audio, Location location, Consumer<Exception> completion) {
+    private static RgbMatrix matrixGrade(FilmLook look) {
+        float[] matrix = look.glMatrix();
+        return (timeUs, useHdr) -> matrix;
+    }
+
+    static void export(Context context, File source, File destination, CaptureFilter filter,
+                       VideoRollEffect roll, boolean hdr, boolean audio, Location location,
+                       Consumer<Exception> completion) {
         try {
-            float[] matrix = look.glMatrix();
-            RgbMatrix grade = (timeUs, useHdr) -> matrix;
+            var effects = new ArrayList<Effect>();
+            if (roll != null) effects.add(roll);
+            boolean applyFilter = filter != CaptureFilter.ORIGINAL;
+            if (applyFilter) {
+                effects.add(filter.videoOnly ? new VideoRecipeEffect(filter.recipe) : matrixGrade(filter.look));
+            }
             var item = new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(source)))
-                    .setEffects(new Effects(List.of(), List.of(grade))).build();
+                    .setEffects(new Effects(List.of(), effects)).build();
             var sequence = audio ? EditedMediaItemSequence.withAudioAndVideoFrom(List.of(item))
                     : EditedMediaItemSequence.withVideoFrom(List.of(item));
             var composition = new Composition.Builder(sequence)
-                    .setHdrMode(hdr ? Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL
+                    .setHdrMode(hdr && applyFilter ? Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL
                             : Composition.HDR_MODE_KEEP_HDR).build();
             var builder = new Transformer.Builder(context)
                     .setVideoFrameProcessorFactory(new DefaultVideoFrameProcessor.Factory.Builder()
