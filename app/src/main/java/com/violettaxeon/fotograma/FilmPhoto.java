@@ -27,6 +27,7 @@ final class FilmPhoto {
             photoColor.apply(photo);
             applyFilter(photo, filter);
             if (contrast != 0f) applyContrast(photo, contrast);
+            if (filter == CaptureFilter.OLD_VHS) VhsPhoto.finish(photo, source);
             try (OutputStream output = new FileOutputStream(destination)) {
                 if (!photo.compress(Bitmap.CompressFormat.JPEG, 94, output)) {
                     throw new IOException("JPEG encoding failed");

@@ -45,6 +45,7 @@ final class Panorama {
                 canvas.drawBitmap(photos[i], source, new Rect(start, 0, end, bottom - top), paint);
             }
             FilmPhoto.applyFilter(result, filter);
+            if (filter == CaptureFilter.OLD_VHS) VhsPhoto.finish(result, images.get(0));
             try (var stream = new FileOutputStream(destination)) {
                 if (!result.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
                     throw new IOException("No se pudo guardar la panorámica");
