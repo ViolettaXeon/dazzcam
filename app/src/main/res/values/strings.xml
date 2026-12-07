@@ -24,4 +24,9 @@
     <string name="welcome_library_body">Tus capturas se guardan dentro de Fotograma. Abre Biblioteca para verlas y toca Exportar a la galería si quieres guardar una copia en el teléfono.</string>
     <string name="welcome_open_camera">Abrir cámara</string>
     <string name="update_download_progress">Progreso de descarga de Fotograma</string>
+    <string name="camera_zoom_half">0,5×</string>
+    <string name="camera_zoom_one">1×</string>
+    <string name="camera_zoom_two">2×</string>
+    <string name="camera_zoom_three">3×</string>
+    <string name="camera_zoom_step">Zoom %1$s</string>
 </resources>

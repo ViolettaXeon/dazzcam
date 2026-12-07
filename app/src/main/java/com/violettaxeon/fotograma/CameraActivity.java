@@ -32,6 +32,7 @@ import androidx.camera.core.Camera;
 import androidx.camera.core.DynamicRange;
 import androidx.camera.core.FocusMeteringAction;
 import androidx.camera.core.ViewPort;
+import androidx.camera.core.ZoomState;
 import androidx.camera.extensions.ExtensionMode;
 import androidx.camera.extensions.ExtensionsManager;
 import androidx.camera.core.ImageCapture;
@@ -50,6 +51,7 @@ import androidx.camera.video.VideoRecordEvent;
 import androidx.camera.view.PreviewView;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
+import androidx.lifecycle.LiveData;
 
 import java.io.File;
 import java.io.IOException;
@@ -62,6 +64,10 @@ import java.util.concurrent.Executors;
 
 public final class CameraActivity extends ComponentActivity {
     private static final String TAG = "Fotograma";
+    private static final float[] ZOOM_STEPS = {.5f, 1f, 2f, 3f};
+    private static final int[] ZOOM_LABELS = {
+            R.string.camera_zoom_half, R.string.camera_zoom_one, R.string.camera_zoom_two, R.string.camera_zoom_three
+    };
     private static final String WELCOME_SEEN = "welcome_seen";
     private static final ExecutorService PHOTO_WORKER = Executors.newSingleThreadExecutor();
     private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
@@ -77,6 +83,10 @@ public final class CameraActivity extends ComponentActivity {
     private SelfieFlash selfieFlash;
     private boolean selfieFlashEnabled, selfieWindowActive;
     private PreviewView viewfinder;
+    private LinearLayout zoomBar;
+    private final TextView[] zoomButtons = new TextView[ZOOM_STEPS.length];
+    private final float[] lensZoom = {1f, 1f};
+    private LiveData<ZoomState> zoomState;
     private TextView shutter;
     private TextView status;
     private enum Mode {
@@ -341,6 +351,10 @@ public final class CameraActivity extends ComponentActivity {
         frame.addView(guides, new FrameLayout.LayoutParams(-1, -1));
         focusExposure = new FocusExposureControl(this, this::updateProExposure);
         frame.addView(focusExposure, new FrameLayout.LayoutParams(dp(94), -2, Gravity.TOP | Gravity.LEFT));
+        zoomBar = buildZoomBar();
+        var zoomLayout = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        zoomLayout.bottomMargin = dp(10);
+        frame.addView(zoomBar, zoomLayout);
         guides.resume();
         var taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(android.view.MotionEvent event) {
@@ -746,6 +760,77 @@ public final class CameraActivity extends ComponentActivity {
         shutter.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
                 CaptureUi.rounded(this, CaptureUi.base(this), CaptureUi.muted(this), 64), core}));
         shutter.setAlpha(shutter.isEnabled() ? 1f : 0.43f);
+        updateZoomSource();
+        updateZoomControls();
+    }
+
+    private LinearLayout buildZoomBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER);
+        bar.setPadding(dp(2), 0, dp(2), 0);
+        bar.setBackground(CaptureUi.rounded(this, CaptureUi.withAlpha(CaptureUi.base(this), 0xc9),
+                Color.TRANSPARENT, 25));
+        bar.setVisibility(View.GONE);
+        for (int i = 0; i < ZOOM_STEPS.length; i++) {
+            float ratio = ZOOM_STEPS[i];
+            String label = getString(ZOOM_LABELS[i]);
+            TextView button = CaptureUi.control(this, label, view -> chooseZoom(ratio));
+            button.setPadding(0, 0, 0, 0);
+            button.setTextSize(13);
+            button.setContentDescription(getString(R.string.camera_zoom_step, label));
+            bar.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            zoomButtons[i] = button;
+        }
+        return bar;
+    }
+
+    private void updateZoomSource() {
+        var next = camera == null ? null : camera.getCameraInfo().getZoomState();
+        if (zoomState == next) return;
+        if (zoomState != null) zoomState.removeObservers(this);
+        zoomState = next;
+        if (zoomState == null) return;
+        zoomState.observe(this, state -> updateZoomControls());
+        float previous = lensZoom[front ? 1 : 0];
+        ZoomState state = zoomState.getValue();
+        if (supportsZoom(state, previous) && Math.abs(state.getZoomRatio() - previous) > .01f) {
+            camera.getCameraControl().setZoomRatio(previous);
+        }
+    }
+
+    private static boolean supportsZoom(ZoomState state, float ratio) {
+        return state != null && ratio >= state.getMinZoomRatio() && ratio <= state.getMaxZoomRatio();
+    }
+
+    private boolean canZoom() {
+        return camera != null && !opening && !busy && countdown == 0 && panoramaFrames.isEmpty()
+                && !controlsBack.isEnabled();
+    }
+
+    private void chooseZoom(float ratio) {
+        if (!canZoom() || zoomState == null || !supportsZoom(zoomState.getValue(), ratio)) return;
+        lensZoom[front ? 1 : 0] = ratio;
+        camera.getCameraControl().setZoomRatio(ratio);
+    }
+
+    private void updateZoomControls() {
+        ZoomState state = zoomState == null ? null : zoomState.getValue();
+        boolean visible = state != null && !opening && !controlsBack.isEnabled();
+        zoomBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        boolean enabled = canZoom();
+        for (int i = 0; i < zoomButtons.length; i++) {
+            TextView button = zoomButtons[i];
+            boolean supported = supportsZoom(state, ZOOM_STEPS[i]);
+            boolean selected = supported && Math.abs(state.getZoomRatio() - ZOOM_STEPS[i]) < .01f;
+            button.setEnabled(enabled && supported);
+            button.setSelected(selected);
+            button.setAlpha(supported ? 1f : 0.4f);
+            button.setTextColor(selected ? CaptureUi.accent(this) : CaptureUi.text(this));
+            button.setBackground(CaptureUi.rounded(this,
+                    selected ? CaptureUi.selected(this) : Color.TRANSPARENT, Color.TRANSPARENT, 24));
+            androidx.core.view.ViewCompat.setStateDescription(button, supported ? null : "No disponible");
+        }
     }
 
     private LinearLayout buildTopBar() {
@@ -900,6 +985,7 @@ public final class CameraActivity extends ComponentActivity {
         moreButton.setSelected(visible);
         moreButton.setImageResource(visible ? R.drawable.camera_controls_close : R.drawable.camera_controls);
         moreButton.setContentDescription(visible ? "Cerrar controles" : "Abrir controles");
+        if (zoomBar != null) updateZoomControls();
     }
 
     private void updateTopShortcuts(boolean canChange) {
