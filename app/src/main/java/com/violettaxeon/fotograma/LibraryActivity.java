@@ -39,13 +39,19 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 public final class LibraryActivity extends ComponentActivity {
     private static final String TAG = "FotogramaLibrary";
     private final ExecutorService images = Executors.newFixedThreadPool(2);
+    private final ExecutorService previews = Executors.newSingleThreadExecutor();
     private final ExecutorService exports = Executors.newSingleThreadExecutor();
     private final Set<File> marked = new LinkedHashSet<>();
     private CaptureAdapter adapter;
+    private LinearLayout libraryScreen;
+    private ListView mosaic;
+    private int firstVisibleRow, firstVisibleOffset;
+    private Future<?> previewTask;
     private final java.util.Map<File, Float> ratios = new java.util.concurrent.ConcurrentHashMap<>();
     private LinearLayout batchActions;
     private TextView selectionCount;
@@ -119,13 +125,20 @@ public final class LibraryActivity extends ComponentActivity {
     }
 
     private void showLibrary() {
+        cancelPreview();
         releasePlayer();
         selected = null;
         cropping = false;
         videoPosition = 0;
+        if (libraryScreen != null) {
+            if (!libraryScreen.isAttachedToWindow()) {
+                setContentView(libraryScreen);
+                if (mosaic != null) mosaic.setSelectionFromTop(firstVisibleRow, firstVisibleOffset);
+            }
+            return;
+        }
         LinearLayout screen = screen("Biblioteca", "Volver a cámara");
-        adapter = null;
-        batchActions = null;
+        libraryScreen = screen;
         File[] captures = library.list();
         marked.retainAll(java.util.Arrays.asList(captures));
         if (captures.length == 0) {
@@ -133,7 +146,7 @@ public final class LibraryActivity extends ComponentActivity {
                     16, CaptureUi.muted(this));
             screen.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
         } else {
-            ListView mosaic = new ListView(this);
+            mosaic = new ListView(this);
             mosaic.setDivider(null);
             mosaic.setPadding(0, dp(10), 0, 0);
             mosaic.setClipToPadding(false);
@@ -170,10 +183,14 @@ public final class LibraryActivity extends ComponentActivity {
     }
 
     private void showItem(File file) {
+        if (mosaic != null && mosaic.isAttachedToWindow() && mosaic.getChildCount() > 0) {
+            firstVisibleRow = mosaic.getFirstVisiblePosition();
+            firstVisibleOffset = mosaic.getChildAt(0).getTop() - mosaic.getPaddingTop();
+        }
+        cancelPreview();
         releasePlayer();
         selected = file;
         cropping = false;
-        batchActions = null;
         boolean video = PrivateLibrary.isVideo(file);
         File companion = video ? null : PrivateLibrary.liveCompanion(file);
         boolean live = companion != null && companion.isFile();
@@ -194,12 +211,14 @@ public final class LibraryActivity extends ComponentActivity {
             photo.setScaleType(ImageView.ScaleType.FIT_CENTER);
             photo.setContentDescription("Foto capturada");
             preview.addView(photo, new FrameLayout.LayoutParams(-1, -1));
-            images.execute(() -> {
+            Bitmap thumbnail = thumbnails.get(file);
+            photo.setImageBitmap(thumbnail);
+            previewTask = previews.submit(() -> {
                 Bitmap bitmap = loadPhoto(file);
                 runOnUiThread(() -> {
                     if (!isDestroyed() && photo.isAttachedToWindow()) {
                         if (bitmap != null) photo.setImageBitmap(bitmap);
-                        else {
+                        else if (thumbnail == null) {
                             var unavailable = CaptureUi.label(this, "Vista previa no disponible", 15, CaptureUi.muted(this));
                             preview.addView(unavailable, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
                         }
@@ -281,6 +300,7 @@ public final class LibraryActivity extends ComponentActivity {
     }
 
     private void showCrop(File file) {
+        cancelPreview();
         cropping = true;
         LinearLayout screen = screen(null, "Cancelar recorte");
         PhotoCropView crop = new PhotoCropView(this);
@@ -294,7 +314,7 @@ public final class LibraryActivity extends ComponentActivity {
         save.setEnabled(false);
         screen.addView(save, new LinearLayout.LayoutParams(-1, -2));
         setContentView(screen);
-        images.execute(() -> {
+        previewTask = previews.submit(() -> {
             Bitmap bitmap = loadPhoto(file);
             runOnUiThread(() -> {
                 if (!isDestroyed() && crop.isAttachedToWindow() && bitmap != null) {
@@ -319,6 +339,7 @@ public final class LibraryActivity extends ComponentActivity {
                 if (isDestroyed()) return;
                 if (result == null) toast("No se pudo guardar el recorte");
                 else {
+                    invalidateLibrary();
                     showItem(result);
                     toast("Recorte guardado como copia");
                 }
@@ -419,6 +440,7 @@ public final class LibraryActivity extends ComponentActivity {
                     ratios.remove(file);
                 }
                 marked.removeAll(removed);
+                if (!removed.isEmpty()) invalidateLibrary();
                 showLibrary();
                 toast("Eliminados " + removed.size() + " de " + files.size());
             });
@@ -437,6 +459,22 @@ public final class LibraryActivity extends ComponentActivity {
             marked.clear();
             updateSelection();
         } else finish();
+    }
+
+    private void invalidateLibrary() {
+        libraryScreen = null;
+        mosaic = null;
+        adapter = null;
+        batchActions = null;
+        selectionCount = null;
+        firstVisibleRow = firstVisibleOffset = 0;
+    }
+
+    private void cancelPreview() {
+        if (previewTask != null) {
+            previewTask.cancel(true);
+            previewTask = null;
+        }
     }
 
     private void releasePlayer() {
@@ -471,7 +509,9 @@ public final class LibraryActivity extends ComponentActivity {
 
     @Override
     protected void onDestroy() {
+        cancelPreview();
         releasePlayer();
+        previews.shutdownNow();
         images.shutdownNow();
         exports.shutdown();
         super.onDestroy();
