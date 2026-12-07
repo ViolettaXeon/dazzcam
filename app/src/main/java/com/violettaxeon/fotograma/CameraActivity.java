@@ -420,7 +420,7 @@ public final class CameraActivity extends ComponentActivity {
         for (TextView side : new TextView[]{gallery, switchLens}) {
             side.setPadding(0, 0, 0, 0);
             side.setTextSize(26);
-            side.setBackground(dockButtonBackground());
+            side.setBackground(dockButtonBackground(side == gallery ? 14 : 30));
         }
         switchLens.setBackground(CameraShortcutArt.centeredIcon(switchLens.getBackground(),
                 getDrawable(R.drawable.camera_switch_lens), dp(33)));
@@ -1101,9 +1101,9 @@ public final class CameraActivity extends ComponentActivity {
                 ready && (captureMode == Mode.PHOTO || isVideoMode()), hdrActive || videoHdrActive);
     }
 
-    private android.graphics.drawable.GradientDrawable dockButtonBackground() {
+    private android.graphics.drawable.GradientDrawable dockButtonBackground(int cornerRadius) {
         var shape = CaptureUi.materialContainer(this, false, false);
-        shape.setCornerRadius(dp(30));
+        shape.setCornerRadius(dp(cornerRadius));
         return shape;
     }
 
@@ -1121,6 +1121,8 @@ public final class CameraActivity extends ComponentActivity {
                     image = PrivateLibrary.isVideo(latest)
                             ? android.media.ThumbnailUtils.createVideoThumbnail(latest, size, null)
                             : android.media.ThumbnailUtils.createImageThumbnail(latest, size, null);
+                    image = android.media.ThumbnailUtils.extractThumbnail(image, size.getWidth(),
+                            size.getHeight(), android.media.ThumbnailUtils.OPTIONS_RECYCLE_INPUT);
                 } catch (IOException | RuntimeException error) {
                     Log.w(TAG, "Gallery thumbnail unavailable", error);
                 }
@@ -1131,11 +1133,11 @@ public final class CameraActivity extends ComponentActivity {
                 thumbnailSource = latest;
                 if (thumbnail == null) {
                     gallery.setText("▧");
-                    gallery.setBackground(dockButtonBackground());
+                    gallery.setBackground(dockButtonBackground(14));
                 } else {
                     var cropped = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(
                             getResources(), thumbnail);
-                    cropped.setCircular(true);
+                    cropped.setCornerRadius(dp(14));
                     gallery.setBackground(cropped);
                     gallery.setText("");
                 }
