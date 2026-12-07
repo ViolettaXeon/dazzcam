@@ -169,6 +169,7 @@ public final class CameraActivity extends ComponentActivity {
     private ExtensionsManager extensions;
     private final boolean heifAvailable = PhotoFormat.heifSupported();
     private boolean rawAvailable;
+    private boolean fixedFocus;
     private PhotoFormat activePhotoFormat = PhotoFormat.JPEG;
     private boolean hdrAvailable;
     private boolean hdrActive;
@@ -1813,7 +1814,7 @@ public final class CameraActivity extends ComponentActivity {
         int af = FocusMeteringAction.FLAG_AF;
         int ae = FocusMeteringAction.FLAG_AE;
         boolean autofocus = !(captureMode == Mode.PRO && pro.usesManualFocus())
-                && !(front && CameraHardware.isMotoG05())
+                && !fixedFocus
                 && info.isFocusMeteringSupported(new FocusMeteringAction.Builder(point, af).build());
         boolean lockFocus = autofocus && captureMode == Mode.PRO && pro.locksFocus();
         boolean exposure = !lockFocus && !focusExposure.isLocked()
@@ -2139,11 +2140,14 @@ public final class CameraActivity extends ComponentActivity {
             front = !front;
         }
         var cameraInfo = lens.filter(provider.getAvailableCameraInfos()).get(0);
+        var oppo = CameraHardware.OppoProfile.current();
+        boolean moto = CameraHardware.isMotoG05();
+        fixedFocus = front && moto || (oppo != null && oppo.fixedFocus(cameraInfo, front));
         var videoCapabilities = Recorder.getVideoCapabilities(cameraInfo);
         var supported = videoCapabilities.getSupportedQualities(DynamicRange.SDR);
         videoHdrAvailable = videoCapabilities.getSupportedDynamicRanges().contains(DynamicRange.HLG_10_BIT);
         qualities.clear();
-        if (!CameraHardware.isMotoG05() && supported.contains(Quality.UHD)) qualities.put("4K", Quality.UHD);
+        if (oppo == null && !moto && supported.contains(Quality.UHD)) qualities.put("4K", Quality.UHD);
         if (supported.contains(Quality.FHD)) qualities.put("1080p", Quality.FHD);
         if (supported.contains(Quality.HD)) qualities.put("720p", Quality.HD);
         if (supported.contains(Quality.SD)) qualities.put("480p", Quality.SD);
@@ -2189,11 +2193,16 @@ public final class CameraActivity extends ComponentActivity {
         provider.unbindAll();
         if (isVideoMode()) {
             var range = videoHdrActive ? DynamicRange.HLG_10_BIT : DynamicRange.SDR;
-            videoSizes = java.util.Set.copyOf(videoCapabilities.getSupportedQualities(range));
+            var rangeQualities = videoCapabilities.getSupportedQualities(range);
+            videoSizes = oppo == null ? java.util.Set.copyOf(rangeQualities)
+                    : rangeQualities.stream().filter(size -> size == Quality.FHD || size == Quality.HD
+                            || size == Quality.SD).collect(java.util.stream.Collectors.toUnmodifiableSet());
             Quality quality = qualities.get(prefs.getString(CameraSettingsActivity.QUALITY, AUTO_QUALITY));
             if (quality != null && !videoSizes.contains(quality)) quality = null;
-            if (quality == null && CameraHardware.isMotoG05()) {
-                for (Quality candidate : new Quality[]{Quality.FHD, Quality.HD, Quality.SD}) {
+            if (quality == null && (moto || oppo != null)) {
+                Quality preferredQuality = oppo == null ? Quality.FHD : oppo.preferredVideoQuality(front);
+                Quality alternateQuality = preferredQuality == Quality.FHD ? Quality.HD : Quality.FHD;
+                for (Quality candidate : new Quality[]{preferredQuality, alternateQuality, Quality.SD}) {
                     if (videoSizes.contains(candidate)) {
                         quality = candidate;
                         break;
@@ -2208,7 +2217,10 @@ public final class CameraActivity extends ComponentActivity {
             var automatic = newVideoCapture(quality, range, rotation, videoStabilizationRequested);
             SessionConfig automaticSession = videoSession(preview, automatic, viewport, null);
             videoRates = videoFrameRates(cameraInfo, automaticSession);
-            boolean motoFallback = videoRates.isEmpty() && CameraHardware.isMotoG05()
+            if (oppo != null) {
+                videoRates = videoRates.contains(30) ? java.util.Set.of(30) : java.util.Set.of();
+            }
+            boolean motoFallback = videoRates.isEmpty() && moto
                     && cameraInfo.getSupportedFrameRateRanges().contains(new android.util.Range<>(30, 30));
             if (motoFallback) videoRates = java.util.Set.of(30);
             int requested = prefs.getInt(CameraSettingsActivity.VIDEO_FPS, 30);
@@ -2220,7 +2232,7 @@ public final class CameraActivity extends ComponentActivity {
                     // Prefer a variable range so AE can use longer exposures in low light.
                     // The Moto fallback advertises sensor FPS without validating the combined session.
                     if (fpsRange == null && !motoFallback
-                            && !(CameraHardware.isMotoG05() && activeVideoFps == 30)) {
+                            && !(moto && activeVideoFps == 30)) {
                         fpsRange = new android.util.Range<>(activeVideoFps, activeVideoFps);
                     }
                     if (fpsRange == null) activeVideoFps = 0;
@@ -2258,6 +2270,9 @@ public final class CameraActivity extends ComponentActivity {
                     .setTargetRotation(rotation);
             if (hdrActive && !hdrExtensionActive) CameraHardware.enableHdrScene(imageBuilder);
             if (raw) imageBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW);
+            else if (oppo != null && !hardwareNight && !hardwarePortrait && !hdrExtensionActive) {
+                imageBuilder.setResolutionSelector(CameraHardware.processedPhotoResolution());
+            }
             ImageCapture capture = imageBuilder.build();
             try {
                 bindPhoto(lens, cases, preview, capture, raw ? null : viewport, rotation, live);
@@ -2276,7 +2291,7 @@ public final class CameraActivity extends ComponentActivity {
                 if (front) capture.setScreenFlash(selfieFlash);
                 capture.setFlashMode(flashModeForLens());
             }
-            if (captureMode == Mode.PRO) pro.bind(camera, front && CameraHardware.isMotoG05());
+            if (captureMode == Mode.PRO) pro.bind(camera, fixedFocus);
             if (depth != null) depth.setExtensionStrength(portraitStrength);
             if (captureMode == Mode.PANORAMA) status.setText("Panorámica · toma la primera de tres fotos");
             else if (captureMode == Mode.PORTRAIT) status.setText(hardwarePortrait
