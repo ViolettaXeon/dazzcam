@@ -25,6 +25,8 @@ enum CaptureFilter {
     BREAKING_DAWN_1("breaking dawn 1", R.drawable.filter_icon_breaking_dawn_1, new FilterRecipe(9, 22, -20, 26, -14, 15, -7, 16, 11, 76, 18, 0, 4, 0, 7)),
     BREAKING_DAWN_2("breaking dawn 2", R.drawable.filter_icon_breaking_dawn_2, new FilterRecipe(-8, 14, -11, -12, 29, 2, 23, 8, 1, 9, 47, 0, 16, 0, 17)),
 
+    MIAMI_RETRO("Miami retro", 0, new FilterRecipe(-34, 0, -72, 40, 23, 0, -25, 23, -12, 11, 26, 47, 5, 5, 21)),
+
     PARADISE("paradise", R.drawable.filter_icon_paradise, FilmLook.PARADISE),
     LUST_FOR_LIFE("lust for life", R.drawable.filter_icon_lust_for_life, FilmLook.LUST_FOR_LIFE),
 
