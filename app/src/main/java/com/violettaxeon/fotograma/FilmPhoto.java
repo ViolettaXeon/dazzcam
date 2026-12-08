@@ -42,7 +42,7 @@ final class FilmPhoto {
     static void applyFilter(Bitmap photo, CaptureFilter filter) {
         if (filter.look != null) filter.look.apply(photo);
         else if (filter != CaptureFilter.ORIGINAL) PhotoRecipe.apply(photo, filter.recipe);
-        if (filter == CaptureFilter.MIAMI_RETRO) MiamiColor.apply(photo);
+        if (filter == CaptureFilter.LEONIDA) MiamiColor.apply(photo);
     }
 
     static Bitmap readUpright(File source, int maxEdge) throws IOException {

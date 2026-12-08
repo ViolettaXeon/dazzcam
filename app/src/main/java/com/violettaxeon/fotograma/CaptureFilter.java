@@ -17,6 +17,7 @@ enum CaptureFilter {
     SOFT_AESTHETIC("soft aesthetic", R.drawable.filter_icon_soft_aesthetic, new FilterRecipe(-15, 100, 100, 0, -36, -26, -30, 30, 33, 26, 100, 0, 0, 0, 0)),
     JAPANCORE("japancore", R.drawable.filter_icon_japancore, new FilterRecipe(0, 0, -100, 35, -28, 22, 0, 9, 0, 0, 0, 28, 0, 0, 0)),
     NOSTALGIC_NIGHTS("nostalgic nights", R.drawable.filter_icon_nostalgic_nights, new FilterRecipe(-59, 9, 100, -17, 18, 100, 35, 26, -57, -100, -30, 10, 100, 0, 30)),
+    LEONIDA("leonida", R.drawable.filter_icon_leonida, new FilterRecipe(-34, 0, -72, 40, 23, 0, -25, 23, -12, 11, 26, 47, 5, 5, 21)),
     TWILIGHT_RECIPE("twilight", R.drawable.filter_icon_twilight_recipe, new FilterRecipe(-100, 100, 100, 0, -70, -87, -20, 0, -38, -100, -60, 0, 0, 0, 100)),
 
     // These four palette references supply colors rather than adjustment values.
@@ -24,8 +25,6 @@ enum CaptureFilter {
     ECLIPSE("eclipse", R.drawable.filter_icon_eclipse, new FilterRecipe(-14, 8, -17, -14, 27, -11, 26, -51, -10, 6, 14, 0, 25, 0, 28)),
     BREAKING_DAWN_1("breaking dawn 1", R.drawable.filter_icon_breaking_dawn_1, new FilterRecipe(9, 22, -20, 26, -14, 15, -7, 16, 11, 76, 18, 0, 4, 0, 7)),
     BREAKING_DAWN_2("breaking dawn 2", R.drawable.filter_icon_breaking_dawn_2, new FilterRecipe(-8, 14, -11, -12, 29, 2, 23, 8, 1, 9, 47, 0, 16, 0, 17)),
-
-    MIAMI_RETRO("Miami retro", 0, new FilterRecipe(-34, 0, -72, 40, 23, 0, -25, 23, -12, 11, 26, 47, 5, 5, 21)),
 
     PARADISE("paradise", R.drawable.filter_icon_paradise, FilmLook.PARADISE),
     LUST_FOR_LIFE("lust for life", R.drawable.filter_icon_lust_for_life, FilmLook.LUST_FOR_LIFE),
@@ -70,6 +69,7 @@ enum CaptureFilter {
     }
 
     static CaptureFilter fromName(String name) {
+        if ("MIAMI_RETRO".equals(name)) return LEONIDA;
         for (CaptureFilter filter : values()) {
             if (filter.name().equals(name)) return filter;
         }
